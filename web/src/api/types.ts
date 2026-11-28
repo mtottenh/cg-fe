@@ -15209,6 +15209,10 @@ export interface components {
         };
         /** @description A single player row in a lineup. */
         MatchLineupPlayerResponse: {
+            /** @description The player's avatar image, when they have one. */
+            avatar_url?: string | null;
+            /** @description The player's display name. */
+            display_name: string;
             /**
              * Format: int32
              * @description Per-map game number (demo rows); null for match-level declared rows.

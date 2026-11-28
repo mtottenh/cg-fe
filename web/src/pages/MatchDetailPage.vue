@@ -349,6 +349,8 @@
             :participant2-registration-id="match.participant2_registration_id"
             :participant1-name="match.participant1_name"
             :participant2-name="match.participant2_name"
+            :participant1-team-season-id="tournamentsStore.matchParticipants?.participant1?.team_season_id"
+            :participant2-team-season-id="tournamentsStore.matchParticipants?.participant2?.team_season_id"
             class="h-100"
           />
         </v-col>

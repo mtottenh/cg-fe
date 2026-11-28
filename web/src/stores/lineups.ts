@@ -32,9 +32,15 @@ export type DeclareLineupPayload = S['DeclareLineupRequest']
  */
 export const useLineupsStore = defineStore('lineups', () => {
   const lineups = ref<MatchLineup[]>([])
+  /**
+   * Names and avatars of rostered players, by player id. Older APIs return
+   * lineup rows without a name; the team rosters fill the gap.
+   */
+  const rosterNames = ref<Record<string, { name: string; avatarUrl: string | null }>>({})
 
   const fetchState = createActionState()
   const declareState = createActionState()
+  const rosterNamesState = createActionState()
 
   /** Fetch all lineups for a match. */
   async function fetchLineups(tournamentId: string, matchId: string): Promise<void> {
@@ -84,6 +90,37 @@ export const useLineupsStore = defineStore('lineups', () => {
     )
   }
 
+  /**
+   * Load the names of the players on these team seasons. Best effort: a
+   * roster that cannot be read leaves its players to the next fallback.
+   */
+  async function loadRosterNames(teamSeasonIds: string[]): Promise<void> {
+    const wanted = [...new Set(teamSeasonIds.filter(Boolean))]
+    if (wanted.length === 0 || !getAuthToken()) return
+    await withActionState(
+      rosterNamesState,
+      async () => {
+        const rosters = await Promise.all(
+          wanted.map((id) =>
+            unwrapApi(
+              api.GET('/v1/league-team-seasons/{team_season_id}/members', {
+                params: { path: { team_season_id: id } },
+              })
+            ).catch(() => null)
+          )
+        )
+        const next = { ...rosterNames.value }
+        for (const roster of rosters) {
+          for (const m of roster?.data ?? []) {
+            next[m.player_id] = { name: m.display_name, avatarUrl: m.avatar_url ?? null }
+          }
+        }
+        rosterNames.value = next
+      },
+      'Failed to load team rosters'
+    )
+  }
+
   /** The lineup for a given registration, if loaded. */
   function lineupFor(registrationId: string | null | undefined): MatchLineup | undefined {
     if (!registrationId) return undefined
@@ -92,14 +129,18 @@ export const useLineupsStore = defineStore('lineups', () => {
 
   function reset(): void {
     lineups.value = []
+    rosterNames.value = {}
   }
 
   return {
     lineups,
+    rosterNames,
     fetchState,
     declareState,
+    rosterNamesState,
     fetchLineups,
     declareLineup,
+    loadRosterNames,
     lineupFor,
     reset,
   }

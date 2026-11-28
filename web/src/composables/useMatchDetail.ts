@@ -9,6 +9,7 @@ import { useResultReviewsStore } from '@/stores/resultReviews'
 import { useDisputesStore } from '@/stores/disputes'
 import { useVetoStore } from '@/stores/veto'
 import { useMatchServerStore } from '@/stores/matchServer'
+import { useMatchDemosStore } from '@/stores/matchDemos'
 import { useMatchContext } from './useMatchContext'
 import { api } from '@/api'
 import { unwrapApi } from '@/stores/helpers/apiAction'
@@ -393,6 +394,8 @@ export function useMatchDetail() {
       if (['in_progress', 'awaiting_result'].includes(match.value.status)) {
         // Backend pushes discovered demos as they upload — worth polling.
         tasks.push(evidenceStore.discoverDemos(match.value.id).catch(() => []))
+        // A map's demo appears on the match page once it is uploaded.
+        tasks.push(useMatchDemosStore().fetchMatchDemos(match.value.id).catch(() => []))
       }
       if (match.value.disputed) {
         tasks.push(disputesStore.fetchMatchDispute(tournamentId, match.value.id).catch(() => null))

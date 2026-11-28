@@ -96,16 +96,9 @@ test.describe('Disputing a completed match result', () => {
     await textbox.fill(description)
     await expect(submit).toBeEnabled()
 
-    const disputeRequest = page.waitForRequest(
-      (req) =>
-        req.method() === 'POST' &&
-        req
-          .url()
-          .endsWith(
-            `/v1/tournaments/${built.scenario.tournamentId}/matches/${built.matchId}/dispute`,
-          ),
-      { timeout: 15000 },
-    )
+    // The app's API client sends the body as a stream, which Playwright cannot
+    // read back (postDataJSON() is null), so the request body is checked
+    // through the stored dispute below instead.
     const disputeResponse = page.waitForResponse(
       (res) =>
         res.request().method() === 'POST' &&
@@ -118,10 +111,6 @@ test.describe('Disputing a completed match result', () => {
     )
     await submit.click()
 
-    const body = (await disputeRequest).postDataJSON() as Record<string, unknown>
-    expect(body.reason).toBe('wrong_winner')
-    expect(body.description).toBe(description)
-    expect(body.registration_id).toBe(built.loser.registrationId)
     expect((await disputeResponse).ok()).toBe(true)
 
     // The page shows the dispute and the card is gone.

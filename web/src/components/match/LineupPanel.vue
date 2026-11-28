@@ -57,17 +57,30 @@
               v-for="p in side.lineup.players"
               :key="p.id"
               class="px-0"
+              data-testid="lineup-player"
             >
               <template #prepend>
-                <v-icon
-                  size="small"
-                  :color="p.is_substitute ? 'warning' : 'success'"
-                >
-                  {{ p.is_substitute ? 'mdi-account-arrow-right' : 'mdi-account-check' }}
-                </v-icon>
+                <v-avatar size="24" class="mr-2" :color="avatarOf(p) ? undefined : 'surface-variant'">
+                  <v-img v-if="avatarOf(p)" :src="avatarOf(p)!" :alt="''" />
+                  <v-icon
+                    v-else
+                    size="small"
+                    :color="p.is_substitute ? 'warning' : 'success'"
+                  >
+                    {{ p.is_substitute ? 'mdi-account-arrow-right' : 'mdi-account-check' }}
+                  </v-icon>
+                </v-avatar>
               </template>
               <v-list-item-title class="text-body-2">
-                {{ p.player_id }}
+                <router-link
+                  v-if="nameOf(p)"
+                  :to="{ name: 'player-detail', params: { id: p.player_id } }"
+                  class="text-decoration-none"
+                  data-testid="lineup-player-name"
+                >{{ nameOf(p) }}</router-link>
+                <span v-else class="text-medium-emphasis" :title="p.player_id" data-testid="lineup-player-name">
+                  Unknown player
+                </span>
                 <v-chip
                   v-if="p.is_substitute"
                   size="x-small"
@@ -95,7 +108,7 @@
 <script setup lang="ts">
 import { lineupStatusMap, getStatusLabel } from '@/utils/statusMaps'
 import { computed, onMounted, watch } from 'vue'
-import { useLineupsStore, type LineupStatus } from '@/stores/lineups'
+import { useLineupsStore, type LineupStatus, type MatchLineupPlayer } from '@/stores/lineups'
 
 const props = defineProps<{
   tournamentId: string
@@ -104,6 +117,12 @@ const props = defineProps<{
   participant2RegistrationId?: string | null
   participant1Name?: string | null
   participant2Name?: string | null
+  /** Team seasons of the two sides, for naming players on older APIs. */
+  participant1TeamSeasonId?: string | null
+  participant2TeamSeasonId?: string | null
+  /** The registered player of an individual (one-player) registration. */
+  participant1PlayerId?: string | null
+  participant2PlayerId?: string | null
 }>()
 
 const store = useLineupsStore()
@@ -132,10 +151,47 @@ function statusColor(status: LineupStatus): string {
   }
 }
 
+/**
+ * The player's name: from the lineup row, else from the team roster. Null
+ * when neither knows it (the id is never shown as a name).
+ */
+function nameOf(p: MatchLineupPlayer): string | null {
+  if (p.display_name) return p.display_name
+  const fromRoster = store.rosterNames[p.player_id]?.name
+  if (fromRoster) return fromRoster
+  // An individual registration's only player is named by the registration.
+  if (p.player_id && p.player_id === props.participant1PlayerId) return props.participant1Name || null
+  if (p.player_id && p.player_id === props.participant2PlayerId) return props.participant2Name || null
+  return null
+}
+
+function avatarOf(p: MatchLineupPlayer): string | null {
+  return p.avatar_url || store.rosterNames[p.player_id]?.avatarUrl || null
+}
+
+/** Rows the API returned without a name (older API versions). */
+const missingNames = computed(() =>
+  store.lineups.some((l) => l.players.some((p) => !p.display_name && !store.rosterNames[p.player_id])),
+)
+
+async function loadNamesIfNeeded(): Promise<void> {
+  if (!missingNames.value) return
+  await store.loadRosterNames(
+    [props.participant1TeamSeasonId, props.participant2TeamSeasonId].filter(
+      (id): id is string => !!id,
+    ),
+  )
+}
+
 async function reload(): Promise<void> {
   await store.fetchLineups(props.tournamentId, props.matchId)
+  await loadNamesIfNeeded()
 }
 
 onMounted(reload)
 watch(() => props.matchId, reload)
+watch(
+  () => [props.participant1TeamSeasonId, props.participant2TeamSeasonId],
+  loadNamesIfNeeded,
+)
 </script>

@@ -3,6 +3,7 @@ import { ref, computed } from 'vue'
 import { api, setAuthToken, ApiError } from '@/api'
 import type { components } from '@/api/types'
 import { unwrapApi, createActionState, withActionState, aggregateActionStates } from '@/stores/helpers'
+import { announceRefresh, listenForTokens, recentTokenFromOtherTab, storedToken } from '@/utils/authTabSync'
 
 /** JWT claims structure matching backend (see portal-domain/src/jwt.rs).
  *
@@ -55,6 +56,23 @@ const SYSTEM_ADMIN_ROLES = new Set(['super_admin', 'platform_admin'])
  */
 function isAuthRejection(e: unknown): boolean {
   return e instanceof ApiError && (e.status === 401 || e.status === 403)
+}
+
+/**
+ * How long a tab that lost a refresh race waits for the winning tab's new
+ * access token to land in localStorage before refreshing again itself.
+ */
+const SUPERSEDED_WAIT_MS = 250
+
+/** The server's answer to a refresh that another tab already completed. */
+function isRefreshSuperseded(status: number, body: unknown): boolean {
+  if (status !== 409) return false
+  const type = (body as { type?: unknown } | null)?.type
+  return typeof type === 'string' && type.endsWith('/refresh-superseded')
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms))
 }
 
 /** Decode JWT payload without verification (verification happens on backend) */
@@ -244,40 +262,84 @@ export const useAuthStore = defineStore('auth', () => {
   // 401 middleware consumes.
   const refreshRejected = ref(false)
 
+  /** Take an access token another tab obtained; it is already in localStorage. */
+  function adoptToken(newToken: string): void {
+    if (newToken === token.value) return
+    token.value = newToken
+    setAuthToken(newToken)
+  }
+
   async function refreshAccessToken(): Promise<boolean> {
+    // Another tab refreshed moments ago: its token is good, and refreshing
+    // again here would only spend the cookie it just rotated.
+    const fromOtherTab = recentTokenFromOtherTab(token.value)
+    if (fromOtherTab) {
+      adoptToken(fromOtherTab)
+      return true
+    }
+    return refreshOnce(true)
+  }
+
+  function postRefresh(rt: string | null) {
+    return api.POST('/v1/auth/refresh', {
+      body: rt ? { refresh_token: rt } : {},
+      credentials: 'include',
+    })
+  }
+
+  async function refreshOnce(mayRetry: boolean): Promise<boolean> {
     const rt = refreshToken.value
+    const tokenBefore = token.value
     refreshRejected.value = false
 
+    let outcome: Awaited<ReturnType<typeof postRefresh>>
     try {
-      const result = await unwrapApi(api.POST('/v1/auth/refresh', {
-        body: rt ? { refresh_token: rt } : {},
-        credentials: 'include',
-      }))
+      outcome = await postRefresh(rt)
+    } catch {
+      // Network failure: keep the session; the next 401 can try again.
+      return false
+    }
 
-      const data = result.data
-
-      // Update access token
+    const { data: body, error, response } = outcome
+    const data = body?.data
+    // The problem body carries the status too (RFC 7807); prefer the response.
+    const status = response?.status ?? (error as { status?: number } | undefined)?.status ?? 0
+    if (!error && data) {
       token.value = data.access_token
       localStorage.setItem('token', data.access_token)
       setAuthToken(data.access_token)
-
       // Update refresh token (rotation) — memory only
       if (data.refresh_token) {
         refreshToken.value = data.refresh_token
       }
-
+      announceRefresh(data.access_token)
       return true
-    } catch (e) {
-      // Only a definitive rejection invalidates the refresh token. Network
-      // errors / 5xx keep it so the session survives transient failures
-      // (the next 401-triggered refresh can still succeed).
-      if (isAuthRejection(e)) {
-        refreshToken.value = null
-        refreshRejected.value = true
-      }
-      return false
     }
+
+    if (isRefreshSuperseded(status, error)) {
+      // Another tab used the cookie a moment earlier. Its new access token
+      // lands in localStorage almost at once; otherwise the browser now
+      // holds the rotated cookie, so one more refresh succeeds.
+      await sleep(SUPERSEDED_WAIT_MS)
+      const stored = storedToken()
+      if (stored && stored !== tokenBefore) {
+        adoptToken(stored)
+        return true
+      }
+      return mayRetry ? refreshOnce(false) : false
+    }
+
+    // Only a definitive rejection invalidates the refresh token. 5xx keeps
+    // it so the session survives transient failures.
+    if (status === 401 || status === 403) {
+      refreshToken.value = null
+      refreshRejected.value = true
+    }
+    return false
   }
+
+  // Follow token changes made by other tabs (their refreshes and logins).
+  listenForTokens(adoptToken)
 
   /**
    * Initialize auth state on app boot.

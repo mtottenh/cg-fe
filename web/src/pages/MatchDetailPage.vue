@@ -337,6 +337,15 @@
       </template>
       </div>
 
+      <!-- Demos recorded for each map, for participants to download -->
+      <MatchDemosCard
+        :match-id="match.id"
+        :match-status="match.status"
+        :map-names="vetoPickedMaps.map((m) => m.name)"
+        :logged-in="authStore.isAuthenticated"
+        class="mb-4"
+      />
+
       <!-- Who's playing, and the lobby chat, side by side -->
       <v-row v-if="showLineups || showChat" class="mb-2">
         <v-col v-if="showLineups" cols="12" :md="showChat ? 6 : 12">
@@ -349,6 +358,10 @@
             :participant2-registration-id="match.participant2_registration_id"
             :participant1-name="match.participant1_name"
             :participant2-name="match.participant2_name"
+            :participant1-team-season-id="tournamentsStore.matchParticipants?.participant1?.team_season_id"
+            :participant2-team-season-id="tournamentsStore.matchParticipants?.participant2?.team_season_id"
+            :participant1-player-id="tournamentsStore.matchParticipants?.participant1?.player_id"
+            :participant2-player-id="tournamentsStore.matchParticipants?.participant2?.player_id"
             class="h-100"
           />
         </v-col>
@@ -490,6 +503,7 @@ import MapResultsSummary from '@/components/match/results/MapResultsSummary.vue'
 import EvidenceDisplay from '@/components/match/evidence/EvidenceDisplay.vue'
 import VetoPanel from '@/components/match/veto/VetoPanel.vue'
 import LineupPanel from '@/components/match/LineupPanel.vue'
+import MatchDemosCard from '@/components/match/MatchDemosCard.vue'
 import LineupDeclarePanel from '@/components/match/LineupDeclarePanel.vue'
 import LobbyChatPanel from '@/components/match/LobbyChatPanel.vue'
 import MatchServerPanel from '@/components/match/MatchServerPanel.vue'

@@ -130,11 +130,14 @@ test.describe('Match lineups', () => {
       await p2Page.reload()
       const lineupsAfter = p2Page.locator('.v-card', { hasText: 'Lineups' })
       await expect(lineupsAfter).toBeVisible()
-      // Now visible: the "Hidden" notice is gone and P1's player row is shown.
+      // Now visible: the "Hidden" notice is gone and P1's player row is shown
+      // by name — the player's display name, or on an older API the name of
+      // P1's registration — and never as a raw id.
       await expect(lineupsAfter.getByText('Hidden until the match starts')).toHaveCount(0)
-      await expect(
-        lineupsAfter.getByText(playerIdFor(scenario, 'p1'), { exact: false }),
-      ).toBeVisible()
+      const playerName = lineupsAfter.getByTestId('lineup-player-name')
+      await expect(playerName).toHaveCount(1)
+      await expect(playerName).toHaveText(/CheckIn Tester|Player One/)
+      await expect(lineupsAfter).not.toContainText(playerIdFor(scenario, 'p1'))
     } finally {
       await p2Context.close()
     }

@@ -101,6 +101,13 @@ describe('LineupPanel — player names', () => {
     expect(w.text()).not.toContain(P1)
   })
 
+  it('names the player of an individual registration by the registration', async () => {
+    apiGet.mockResolvedValueOnce({ data: { data: [lineup('reg-1', [{ player_id: P1 }])] } })
+    const w = await mountPanel({ participant1PlayerId: P1 })
+
+    expect(names(w)).toEqual(['Team One'])
+  })
+
   it('never prints the raw id as a name when nothing knows the player', async () => {
     apiGet.mockResolvedValueOnce({ data: { data: [lineup('reg-1', [{ player_id: P1 }])] } })
     const w = await mountPanel()

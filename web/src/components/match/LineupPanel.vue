@@ -120,6 +120,9 @@ const props = defineProps<{
   /** Team seasons of the two sides, for naming players on older APIs. */
   participant1TeamSeasonId?: string | null
   participant2TeamSeasonId?: string | null
+  /** The registered player of an individual (one-player) registration. */
+  participant1PlayerId?: string | null
+  participant2PlayerId?: string | null
 }>()
 
 const store = useLineupsStore()
@@ -153,7 +156,13 @@ function statusColor(status: LineupStatus): string {
  * when neither knows it (the id is never shown as a name).
  */
 function nameOf(p: MatchLineupPlayer): string | null {
-  return p.display_name || store.rosterNames[p.player_id]?.name || null
+  if (p.display_name) return p.display_name
+  const fromRoster = store.rosterNames[p.player_id]?.name
+  if (fromRoster) return fromRoster
+  // An individual registration's only player is named by the registration.
+  if (p.player_id && p.player_id === props.participant1PlayerId) return props.participant1Name || null
+  if (p.player_id && p.player_id === props.participant2PlayerId) return props.participant2Name || null
+  return null
 }
 
 function avatarOf(p: MatchLineupPlayer): string | null {

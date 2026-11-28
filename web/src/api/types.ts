@@ -15209,9 +15209,9 @@ export interface components {
         };
         /** @description A single player row in a lineup. */
         MatchLineupPlayerResponse: {
-            /** @description The player's avatar image, when they have one. */
+            /** @description The player's avatar, when they have one. */
             avatar_url?: string | null;
-            /** @description The player's display name. */
+            /** @description The player's display name ("Unknown player" when they have none). */
             display_name: string;
             /**
              * Format: int32
@@ -25021,6 +25021,15 @@ export interface operations {
             };
             /** @description Account is not active (banned/suspended) */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The token was rotated moments ago by another request sharing the session (problem type `refresh-superseded`); retry with the current session cookie */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

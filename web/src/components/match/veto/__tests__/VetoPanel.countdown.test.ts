@@ -12,7 +12,7 @@ const vuetify = createVuetify({ components, directives })
 /** Only what the panel's header reads; the child components are stubbed. */
 function fakeLobby(phase: VetoPhase, timeRemaining: number | null): MatchLobby {
   return {
-    session: ref({ side_selection_mode: 'knife', current_team_turn: 'reg-a' }),
+    session: ref({ side_selection_mode: 'knife', current_team_turn: 'reg-a', timeout_seconds: 300 }),
     hasSession: computed(() => true),
     phase: computed(() => phase),
     isMyTurn: computed(() => false),
@@ -60,21 +60,27 @@ async function mountPanel(phase: VetoPhase, timeRemaining: number | null) {
 
 const timesUp = (w: VueWrapper) => w.find('[data-testid="veto-times-up"]')
 
-describe('VetoPanel — turn clock at zero', () => {
-  it('shows the seconds left while the clock is running', async () => {
-    const w = await mountPanel('banning', 12)
-    expect(w.text()).toContain('12s')
+describe('VetoPanel — turn clock', () => {
+  it('shows the turn banner with the acting team and a mm:ss clock, to a viewer with no team', async () => {
+    const w = await mountPanel('banning', 272)
+    expect(w.find('[data-testid="veto-turn-team"]').text()).toBe('Alpha to ban')
+    expect(w.find('[data-testid="veto-turn-clock"]').text()).toBe('4:32')
+    expect(w.find('[data-testid="veto-turn-length"]').text()).toBe('5 minutes per ban/pick')
     expect(timesUp(w).exists()).toBe(false)
   })
 
-  it('keeps a chip up at zero: the server picks automatically a moment later', async () => {
+  it('keeps the banner up at zero: the server picks automatically a moment later', async () => {
     const w = await mountPanel('banning', 0)
     expect(timesUp(w).text()).toContain("Time's up")
     expect(timesUp(w).text()).toContain('choosing automatically')
   })
 
-  it('shows nothing once the veto is over', async () => {
-    const w = await mountPanel('completed', 0)
-    expect(timesUp(w).exists()).toBe(false)
+  it('shows no clock once the veto is over, or before a turn has a deadline', async () => {
+    const done = await mountPanel('completed', 0)
+    expect(done.find('[data-testid="veto-turn-banner"]').exists()).toBe(false)
+    done.unmount()
+    wrapper = null
+    const noDeadline = await mountPanel('banning', null)
+    expect(noDeadline.find('[data-testid="veto-turn-banner"]').exists()).toBe(false)
   })
 })

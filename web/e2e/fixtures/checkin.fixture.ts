@@ -603,6 +603,8 @@ export async function getMatch(
   participant1_checked_in_at: string | null
   participant2_checked_in_at: string | null
   winner_registration_id: string | null
+  participant1_name: string | null
+  participant2_name: string | null
 }> {
   const resp = await fetch(
     `${API_URL}/v1/tournaments/${tournamentId}/matches/${matchId}`,
@@ -618,6 +620,8 @@ export async function getMatch(
     participant1_checked_in_at: string | null
     participant2_checked_in_at: string | null
     winner_registration_id: string | null
+    participant1_name: string | null
+    participant2_name: string | null
   }>>(resp, 'Get match')
   return body.data
 }

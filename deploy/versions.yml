@@ -7,6 +7,6 @@
 # artifact version.
 
 api: "v0.13.0"        # mtottenh/cg              — portal-api + portal-scanner debs
-web: "v0.9.0"         # mtottenh/cg-fe           — portal-web deb
+web: "v0.10.0"        # mtottenh/cg-fe           — portal-web deb
 demo_stats: "v0.2.2" # mtottenh/csgo-demo-stats — portal-demo-stats deb
 steam_bot: "v0.3.1"  # mtottenh/cg-steam-bot    — portal-steam-bot deb (Guard-page flow)

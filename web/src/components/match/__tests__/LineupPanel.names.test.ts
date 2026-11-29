@@ -117,3 +117,71 @@ describe('LineupPanel — player names', () => {
     expect(w.find('[data-testid="lineup-player-name"]').attributes('title')).toBe(P1)
   })
 })
+
+describe('LineupPanel — who played (demo-derived rows)', () => {
+  const P3 = '0193aaaa-0000-7000-8000-000000000003'
+
+  it('lists each player once with the maps they played, from the demo rows', async () => {
+    apiGet.mockResolvedValueOnce({
+      data: {
+        data: [
+          lineup('reg-1', [
+            { player_id: P1, display_name: 'Columbo Kam', source: 'demo', game_number: 1 },
+            { player_id: P1, display_name: 'Columbo Kam', source: 'demo', game_number: 2 },
+            { player_id: P2, display_name: 'STU', source: 'demo', game_number: 2 },
+          ]),
+        ],
+      },
+    })
+    const w = await mountPanel({ matchStatus: 'completed' })
+
+    expect(names(w)).toEqual(['Columbo Kam', 'STU'])
+    expect(w.findAll('[data-testid="lineup-player-maps"]').map((m) => m.text())).toEqual(['Maps 1, 2', 'Map 2'])
+    expect(w.find('[data-testid="lineup-mode"]').text()).toContain('Who played')
+  })
+
+  it('dims a declared player who appears in no demo', async () => {
+    apiGet.mockResolvedValueOnce({
+      data: {
+        data: [
+          lineup('reg-1', [
+            { player_id: P1, display_name: 'Columbo Kam', source: 'demo', game_number: 1 },
+            { player_id: P3, display_name: 'Louj.', source: 'declared', game_number: null },
+          ]),
+        ],
+      },
+    })
+    const w = await mountPanel({ matchStatus: 'completed' })
+
+    const rows = w.findAll('[data-testid="lineup-player"]')
+    expect(rows).toHaveLength(2)
+    expect(rows[1]!.classes()).toContain('lineup-benched')
+    expect(rows[1]!.find('[data-testid="lineup-declared-not-played"]').text()).toBe('declared, did not play')
+    expect(rows[0]!.classes()).not.toContain('lineup-benched')
+  })
+
+  it('shows the declaration as such before any demo is in', async () => {
+    apiGet.mockResolvedValueOnce({ data: { data: [lineup('reg-1', [{ player_id: P1, display_name: 'Jiffz' }])] } })
+    const w = await mountPanel({ matchStatus: 'in_progress' })
+    expect(w.find('[data-testid="lineup-mode"]').text()).toBe('Declared lineup')
+  })
+
+  it('says "No lineup yet" for a side with nothing before the match starts', async () => {
+    apiGet.mockResolvedValueOnce({ data: { data: [] } })
+    const w = await mountPanel({ matchStatus: 'scheduled' })
+    const empty = w.findAll('[data-testid="lineup-empty"]')
+    expect(empty).toHaveLength(2)
+    expect(empty[0]!.text()).toBe('No lineup yet.')
+  })
+
+  it('explains an undeclared side once the match has started, instead of "No lineup yet"', async () => {
+    apiGet.mockResolvedValueOnce({ data: { data: [lineup('reg-2', [{ player_id: P2, display_name: 'Kam' }])] } })
+    const w = await mountPanel({ matchStatus: 'completed' })
+    const empty = w.findAll('[data-testid="lineup-empty"]')
+    expect(empty).toHaveLength(1)
+    expect(empty[0]!.text()).toContain('Lineup not declared')
+    expect(empty[0]!.text()).toContain("demo is processed")
+    expect(w.text()).not.toContain('No lineup yet')
+  })
+})
+

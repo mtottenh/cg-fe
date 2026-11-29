@@ -40,8 +40,15 @@
             </v-chip>
           </div>
 
-          <div v-if="!side.lineup" class="text-caption text-medium-emphasis">
-            No lineup yet.
+          <div
+            v-if="!side.lineup || (side.lineup.players_visible && side.view.players.length === 0)"
+            class="text-caption text-medium-emphasis"
+            data-testid="lineup-empty"
+          >
+            <template v-if="started">
+              Lineup not declared — players appear here once the map's demo is processed.
+            </template>
+            <template v-else>No lineup yet.</template>
           </div>
 
           <div
@@ -52,53 +59,67 @@
             Hidden until the match starts.
           </div>
 
-          <v-list v-else density="compact" class="py-0">
-            <v-list-item
-              v-for="p in side.lineup.players"
-              :key="p.id"
-              class="px-0"
-              data-testid="lineup-player"
-            >
-              <template #prepend>
-                <v-avatar size="24" class="mr-2" :color="avatarOf(p) ? undefined : 'surface-variant'">
-                  <v-img v-if="avatarOf(p)" :src="avatarOf(p)!" :alt="''" />
-                  <v-icon
-                    v-else
-                    size="small"
-                    :color="p.is_substitute ? 'warning' : 'success'"
+          <template v-else>
+            <div class="text-caption text-medium-emphasis mb-1" data-testid="lineup-mode">
+              {{ side.view.mode === 'played' ? 'Who played (from the demos)' : 'Declared lineup' }}
+            </div>
+            <v-list density="compact" class="py-0">
+              <v-list-item
+                v-for="entry in side.view.players"
+                :key="entry.playerId"
+                class="px-0"
+                :class="{ 'lineup-benched': entry.declaredNotPlayed }"
+                data-testid="lineup-player"
+              >
+                <template #prepend>
+                  <v-avatar size="24" class="mr-2" :color="avatarOf(entry.row) ? undefined : 'surface-variant'">
+                    <v-img v-if="avatarOf(entry.row)" :src="avatarOf(entry.row)!" :alt="''" />
+                    <v-icon
+                      v-else
+                      size="small"
+                      :color="entry.isSubstitute ? 'warning' : 'success'"
+                    >
+                      {{ entry.isSubstitute ? 'mdi-account-arrow-right' : 'mdi-account-check' }}
+                    </v-icon>
+                  </v-avatar>
+                </template>
+                <v-list-item-title class="text-body-2">
+                  <router-link
+                    v-if="nameOf(entry.row)"
+                    :to="{ name: 'player-detail', params: { id: entry.playerId } }"
+                    class="text-decoration-none"
+                    data-testid="lineup-player-name"
+                  >{{ nameOf(entry.row) }}</router-link>
+                  <span v-else class="text-medium-emphasis" :title="entry.playerId" data-testid="lineup-player-name">
+                    Unknown player
+                  </span>
+                  <v-chip
+                    v-if="entry.isSubstitute"
+                    size="x-small"
+                    color="warning"
+                    variant="tonal"
+                    class="ml-1"
                   >
-                    {{ p.is_substitute ? 'mdi-account-arrow-right' : 'mdi-account-check' }}
-                  </v-icon>
-                </v-avatar>
-              </template>
-              <v-list-item-title class="text-body-2">
-                <router-link
-                  v-if="nameOf(p)"
-                  :to="{ name: 'player-detail', params: { id: p.player_id } }"
-                  class="text-decoration-none"
-                  data-testid="lineup-player-name"
-                >{{ nameOf(p) }}</router-link>
-                <span v-else class="text-medium-emphasis" :title="p.player_id" data-testid="lineup-player-name">
-                  Unknown player
-                </span>
-                <v-chip
-                  v-if="p.is_substitute"
-                  size="x-small"
-                  color="warning"
-                  variant="tonal"
-                  class="ml-1"
-                >
-                  sub
-                </v-chip>
-                <span
-                  v-if="p.game_number != null"
-                  class="text-caption text-medium-emphasis ml-1"
-                >
-                  map {{ p.game_number }}
-                </span>
-              </v-list-item-title>
-            </v-list-item>
-          </v-list>
+                    sub
+                  </v-chip>
+                  <span
+                    v-if="entry.declaredNotPlayed"
+                    class="text-caption text-medium-emphasis ml-1"
+                    data-testid="lineup-declared-not-played"
+                  >
+                    declared, did not play
+                  </span>
+                  <span
+                    v-else-if="entry.maps.length > 0"
+                    class="text-caption text-medium-emphasis ml-1"
+                    data-testid="lineup-player-maps"
+                  >
+                    {{ mapsLabel(entry.maps) }}
+                  </span>
+                </v-list-item-title>
+              </v-list-item>
+            </v-list>
+          </template>
         </v-col>
       </v-row>
     </v-card-text>
@@ -109,6 +130,7 @@
 import { lineupStatusMap, getStatusLabel } from '@/utils/statusMaps'
 import { computed, onMounted, watch } from 'vue'
 import { useLineupsStore, type LineupStatus, type MatchLineupPlayer } from '@/stores/lineups'
+import { buildLineupView, mapsLabel, matchHasStarted } from '@/utils/lineupView'
 
 const props = defineProps<{
   tournamentId: string
@@ -123,21 +145,22 @@ const props = defineProps<{
   /** The registered player of an individual (one-player) registration. */
   participant1PlayerId?: string | null
   participant2PlayerId?: string | null
+  /** The match's status: decides the empty-state wording. */
+  matchStatus?: string | null
 }>()
 
 const store = useLineupsStore()
 
+const started = computed(() => matchHasStarted(props.matchStatus))
+
+function sideFor(name: string, registrationId: string | null) {
+  const lineup = store.lineupFor(registrationId)
+  return { name, registrationId, lineup, view: buildLineupView(lineup?.players ?? []) }
+}
+
 const sides = computed(() => [
-  {
-    name: props.participant1Name || 'Team 1',
-    registrationId: props.participant1RegistrationId ?? null,
-    lineup: store.lineupFor(props.participant1RegistrationId),
-  },
-  {
-    name: props.participant2Name || 'Team 2',
-    registrationId: props.participant2RegistrationId ?? null,
-    lineup: store.lineupFor(props.participant2RegistrationId),
-  },
+  sideFor(props.participant1Name || 'Team 1', props.participant1RegistrationId ?? null),
+  sideFor(props.participant2Name || 'Team 2', props.participant2RegistrationId ?? null),
 ])
 
 function statusColor(status: LineupStatus): string {
@@ -190,8 +213,19 @@ async function reload(): Promise<void> {
 
 onMounted(reload)
 watch(() => props.matchId, reload)
+// Demo-derived rows land as each map's demo is processed; a status change
+// (live → awaiting result → completed) is the cheap moment to look again.
+watch(() => props.matchStatus, (now, before) => {
+  if (before !== undefined && now !== before) void reload()
+})
 watch(
   () => [props.participant1TeamSeasonId, props.participant2TeamSeasonId],
   loadNamesIfNeeded,
 )
 </script>
+
+<style scoped>
+.lineup-benched {
+  opacity: 0.55;
+}
+</style>

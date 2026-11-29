@@ -127,6 +127,12 @@ test.describe('Map Veto Flow', () => {
     await expect(page.getByText('Your turn!')).toBeVisible({ timeout: 10000 })
     await expect(page.getByText(/Ban a map/i).first()).toBeVisible()
 
+    // The turn banner: who is on the clock, and a large m:ss countdown.
+    const banner = page.getByTestId('veto-turn-banner')
+    await expect(banner).toBeVisible({ timeout: 10000 })
+    await expect(banner.getByTestId('veto-turn-team')).toHaveText('Your turn to ban')
+    await expect(banner.getByTestId('veto-turn-clock')).toHaveText(/^\d+:\d{2}$/)
+
     // Arm + confirm the first selectable map (bans are two-step) and
     // remember its name
     const mapName = await actOnMapViaUi(page)
@@ -195,6 +201,17 @@ test.describe('Map Veto Flow', () => {
 
     // Turn indicator says waiting; no card is clickable
     await expect(page.getByText(/Waiting for/i).first()).toBeVisible({ timeout: 10000 })
+
+    // The team that is waiting sees the clock too, naming the team on it.
+    const match = await getMatch(request, adminToken, scenario.tournamentId, scenario.matchId)
+    const actingName =
+      match.participant1_registration_id === scenario.p1.registrationId
+        ? match.participant1_name
+        : match.participant2_name
+    const banner = page.getByTestId('veto-turn-banner')
+    await expect(banner).toBeVisible({ timeout: 10000 })
+    await expect(banner.getByTestId('veto-turn-team')).toHaveText(`${actingName} to ban`)
+    await expect(banner.getByTestId('veto-turn-clock')).toHaveText(/^\d+:\d{2}$/)
     await expect(page.getByText('Your turn!')).toHaveCount(0)
     await expect(page.locator('.map-card-selectable')).toHaveCount(0)
   })

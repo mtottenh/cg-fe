@@ -2,26 +2,15 @@
   <v-card class="mb-6">
     <v-card-title class="d-flex align-center justify-space-between">
       <div>
-        <v-icon start>mdi-map-marker-multiple</v-icon>
-        Map Veto
+        <div>
+          <v-icon start>mdi-map-marker-multiple</v-icon>
+          Map Veto
+        </div>
+        <div v-if="hasSession" class="text-caption text-medium-emphasis" data-testid="veto-turn-length">
+          {{ turnLengthLabel(turnSeconds) }}
+        </div>
       </div>
       <div v-if="hasSession" class="d-flex align-center ga-2">
-        <v-chip v-if="timeRemaining !== null && timeRemaining > 0" :color="timeRemaining <= 10 ? 'error' : 'warning'" size="small">
-          <v-icon start size="small">mdi-timer-outline</v-icon>
-          {{ timeRemaining }}s
-        </v-chip>
-        <!-- The server enforces the clock on a slower tick than it counts
-             down, so the turn stays open a little past zero. A chip that
-             vanished at 0 read as "no clock, take your time". -->
-        <v-chip
-          v-else-if="timeRemaining === 0 && (phase === 'banning' || phase === 'picking')"
-          color="error"
-          size="small"
-          data-testid="veto-times-up"
-        >
-          <v-icon start size="small">mdi-timer-off-outline</v-icon>
-          Time's up — choosing automatically…
-        </v-chip>
         <v-chip :color="phaseColor" size="small" variant="tonal">
           {{ phaseLabel }}
         </v-chip>
@@ -50,6 +39,17 @@
       <v-alert v-if="phase === 'cancelled'" type="error" variant="tonal" density="compact" class="mb-4">
         <strong>Veto cancelled.</strong> This map veto session was cancelled — no further picks or bans can be made.
       </v-alert>
+
+      <!-- The clock: big, named, and shown to every viewer — the team that is
+           waiting and spectators need it as much as the one choosing. -->
+      <VetoTurnBanner
+        v-if="showClock"
+        :time-remaining="timeRemaining ?? 0"
+        :total-seconds="turnSeconds"
+        :acting-team-name="currentTurnName"
+        :action-verb="actionVerb"
+        :is-my-turn="isMyTurn"
+      />
 
       <!-- Turn indicator -->
       <v-alert
@@ -144,6 +144,8 @@ import VetoCoinFlip from './VetoCoinFlip.vue'
 import VetoMapGrid from './VetoMapGrid.vue'
 import VetoSideSelect from './VetoSideSelect.vue'
 import VetoTimeline from './VetoTimeline.vue'
+import VetoTurnBanner from './VetoTurnBanner.vue'
+import { turnLengthLabel } from '@/utils/vetoClock'
 
 const props = defineProps<{
   matchId: string
@@ -170,6 +172,19 @@ const {
 } = injectMatchLobby()
 
 const sideSelectionMode = computed(() => session.value?.side_selection_mode ?? 'knife')
+
+/** The session's turn length (seconds); null on an API that does not say. */
+const turnSeconds = computed<number | null>(() => {
+  const t = (session.value as { timeout_seconds?: number | null } | null)?.timeout_seconds
+  return typeof t === 'number' && t > 0 ? t : null
+})
+
+/** A ban or pick is on the clock. */
+const showClock = computed(
+  () => (phase.value === 'banning' || phase.value === 'picking') && timeRemaining.value !== null,
+)
+
+const actionVerb = computed(() => (phase.value === 'picking' ? 'pick' : 'ban'))
 
 /** Name of the team currently on the clock (null when unknown). */
 const currentTurnName = computed(() => {

@@ -11,6 +11,7 @@ type RosterCheck = components['schemas']['RosterCheckResponse']
 type RosterCheckTeam = components['schemas']['RosterCheckTeam']
 type ClearServerResult = components['schemas']['ServerClearResponse']
 type CompletionRetryResult = components['schemas']['CompletionRetryResponse']
+type LineupRebuildResult = components['schemas']['LineupRebuildResponse']
 type TournamentMatchResponse = components['schemas']['TournamentMatchResponse']
 type MatchServer = components['schemas']['MatchServerResponse']
 
@@ -52,6 +53,7 @@ export const useMatchRescueStore = defineStore('matchRescue', () => {
   const checkInWindowState = createActionState()
   const vetoResetState = createActionState()
   const retryCompletionState = createActionState()
+  const rebuildLineupsState = createActionState()
   const rosterCheckState = createActionState()
   const clearServerState = createActionState()
   const reloadServerState = createActionState()
@@ -140,6 +142,23 @@ export const useMatchRescueStore = defineStore('matchRescue', () => {
     }, 'Failed to re-run match completion')
   }
 
+  /** Re-derive who played each map from the match's linked demos. */
+  async function rebuildLineups(
+    tournamentId: string,
+    matchId: string,
+    reason: string,
+  ): Promise<LineupRebuildResult> {
+    return withActionState(rebuildLineupsState, async () => {
+      const result = await unwrapApi(
+        api.POST('/v1/admin/tournaments/{tournament_id}/matches/{match_id}/lineups/rebuild', {
+          params: { path: { tournament_id: tournamentId, match_id: matchId } },
+          body: { reason },
+        }),
+      )
+      return result.data
+    }, 'Failed to rebuild lineups')
+  }
+
   async function fetchRosterCheck(matchId: string): Promise<RosterCheck> {
     return withActionState(rosterCheckState, () => serverCall(async () => {
       const result = await unwrapApi(
@@ -208,6 +227,7 @@ export const useMatchRescueStore = defineStore('matchRescue', () => {
     checkInWindowState,
     vetoResetState,
     retryCompletionState,
+    rebuildLineupsState,
     rosterCheckState,
     clearServerState,
     reloadServerState,
@@ -216,6 +236,7 @@ export const useMatchRescueStore = defineStore('matchRescue', () => {
     setCheckInWindow,
     resetVeto,
     retryCompletion,
+    rebuildLineups,
     fetchRosterCheck,
     clearServer,
     reloadServer,
@@ -226,6 +247,7 @@ export const useMatchRescueStore = defineStore('matchRescue', () => {
 export type {
   ClearServerResult,
   CompletionRetryResult,
+  LineupRebuildResult,
   MatchDiagnostics,
   MatchDiagnosticsProblem,
   RosterCheck,

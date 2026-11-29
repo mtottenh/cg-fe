@@ -362,6 +362,7 @@
             :participant2-team-season-id="tournamentsStore.matchParticipants?.participant2?.team_season_id"
             :participant1-player-id="tournamentsStore.matchParticipants?.participant1?.player_id"
             :participant2-player-id="tournamentsStore.matchParticipants?.participant2?.player_id"
+            :match-status="match.status"
             class="h-100"
           />
         </v-col>
@@ -503,6 +504,7 @@ import MapResultsSummary from '@/components/match/results/MapResultsSummary.vue'
 import EvidenceDisplay from '@/components/match/evidence/EvidenceDisplay.vue'
 import VetoPanel from '@/components/match/veto/VetoPanel.vue'
 import LineupPanel from '@/components/match/LineupPanel.vue'
+import { formatClock } from '@/utils/vetoClock'
 import MatchDemosCard from '@/components/match/MatchDemosCard.vue'
 import LineupDeclarePanel from '@/components/match/LineupDeclarePanel.vue'
 import LobbyChatPanel from '@/components/match/LobbyChatPanel.vue'
@@ -722,7 +724,13 @@ const nowHeading = computed(() => {
       if (!mine) return 'Teams are checking in'
       if (userAlreadyCheckedIn.value) return 'Checked in — waiting for your opponent'
       return canCheckIn.value ? 'Check in for the match' : 'Your captain needs to check in'
-    case 'pick_ban': return 'Pick and ban maps'
+    case 'pick_ban': {
+      const left = matchLobby.timeRemaining.value
+      const phase = matchLobby.phase.value
+      return left !== null && (phase === 'banning' || phase === 'picking')
+        ? `Pick and ban maps — ${formatClock(left)} left`
+        : 'Pick and ban maps'
+    }
     case 'in_progress':
       // A server-reported claim can be pending while the match still reads
       // in_progress; the ask is then to confirm, not to keep watching.

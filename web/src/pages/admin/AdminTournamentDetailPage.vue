@@ -227,6 +227,7 @@
                     </v-card-text>
                   </v-card>
                   <GameServerSettingsCard :tournament="tournament" />
+                  <VetoSettingsCard :tournament="tournament" />
                   <TournamentNotificationSettingsCard :tournament-id="tournament.id" />
                 </v-col>
               </v-row>
@@ -360,6 +361,7 @@ import AdminMatchDetailModal from '@/components/admin/AdminMatchDetailModal.vue'
 import RegistrationsTab from '@/components/admin/tournament-detail/RegistrationsTab.vue'
 import MatchesTab from '@/components/admin/tournament-detail/MatchesTab.vue'
 import GameServerSettingsCard from '@/components/admin/tournament-detail/GameServerSettingsCard.vue'
+import VetoSettingsCard from '@/components/admin/tournament-detail/VetoSettingsCard.vue'
 import TournamentNotificationSettingsCard from '@/components/admin/tournament-detail/TournamentNotificationSettingsCard.vue'
 import SeedingTab from '@/components/admin/tournament-detail/SeedingTab.vue'
 import StagesTab from '@/components/admin/tournament-detail/StagesTab.vue'

@@ -190,6 +190,7 @@ describe('MatchRescueTab problems', () => {
     { code: 'roster_invalid', suggested_action: 'roster_check', label: 'Check rosters' },
     { code: 'saga_failed', suggested_action: 'retry_completion', label: 'Retry completion' },
     { code: 'server_result_dropped', suggested_action: 'set_result', label: 'Enter the result' },
+    { code: 'lineups_missing', suggested_action: 'rebuild_lineups', label: 'Rebuild lineups from demos' },
   ]
 
   it('gives each problem its message and exactly one button named for its fix', async () => {
@@ -249,6 +250,21 @@ describe('MatchRescueTab problems', () => {
     expect(mockGet).toHaveBeenCalledTimes(2)
   })
 
+  it('"Rebuild lineups from demos" on a problem posts the rebuild with the typed reason, then re-reads diagnostics', async () => {
+    const w = await mountTab('completed', {
+      diagnostics: { problems: [{ code: 'lineups_missing', message: 'No lineup from the demos', suggested_action: 'rebuild_lineups' }] },
+    })
+    mockPost.mockResolvedValue(ok({ maps: 2, players: 20 }))
+    button('rescue-fix-lineups_missing')!.click()
+    await confirmReason('team never declared; demos are in')
+    expect(mockPost).toHaveBeenCalledWith(`${BASE}/lineups/rebuild`, {
+      params: { path: { tournament_id: TOURNAMENT, match_id: MATCH_ID } },
+      body: { reason: 'team never declared; demos are in' },
+    })
+    expect(w.emitted('updated')).toHaveLength(1)
+    expect(mockGet).toHaveBeenCalledTimes(2)
+  })
+
   it('"Clear match from server" on a problem clears the server after confirmation', async () => {
     await mountTab('forfeit', {
       diagnostics: { problems: [{ code: 'reservation_live_match_terminal', message: 'Server still held', suggested_action: 'clear_server' }] },
@@ -270,17 +286,17 @@ describe('MatchRescueTab problems', () => {
 describe('MatchRescueTab tools by status', () => {
   const TOOLS = [
     'rescue-set-time', 'rescue-checkin-window', 'rescue-start-veto', 'rescue-reset-veto',
-    'rescue-skip-veto', 'rescue-retry-completion', 'rescue-reset',
+    'rescue-skip-veto', 'rescue-retry-completion', 'rescue-rebuild-lineups', 'rescue-reset',
   ]
   const ENABLED: Record<string, string[]> = {
     ready: ['rescue-set-time', 'rescue-checkin-window'],
     scheduled: ['rescue-set-time', 'rescue-checkin-window', 'rescue-reset'],
     checking_in: ['rescue-checkin-window', 'rescue-start-veto', 'rescue-reset-veto', 'rescue-reset'],
     pick_ban: ['rescue-reset-veto', 'rescue-skip-veto', 'rescue-reset'],
-    in_progress: ['rescue-reset-veto', 'rescue-reset'],
+    in_progress: ['rescue-reset-veto', 'rescue-rebuild-lineups', 'rescue-reset'],
     forfeit: ['rescue-retry-completion', 'rescue-reset'],
     cancelled: ['rescue-reset'],
-    completed: ['rescue-retry-completion'],
+    completed: ['rescue-retry-completion', 'rescue-rebuild-lineups'],
   }
 
   for (const [status, enabled] of Object.entries(ENABLED)) {

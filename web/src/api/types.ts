@@ -1448,6 +1448,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/admin/tournaments/{tournament_id}/matches/{match_id}/lineups/rebuild": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Rebuild a match's lineups from its demos (admin).
+         * @description Re-runs the demo-derived lineup for every demo linked to the match,
+         *     replacing the match's demo-source rows per map.
+         */
+        post: operations["admin_rebuild_lineups"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/admin/tournaments/{tournament_id}/matches/{match_id}/diagnostics": {
         parameters: {
             query?: never;
@@ -7540,6 +7561,24 @@ export interface components {
                 total_eligible: number;
                 /** @description Tournament ID. */
                 tournament_id: string;
+            };
+            /** @description Response metadata. */
+            meta: components["schemas"]["Meta"];
+        };
+        /** @description Wrapper for single-item responses. */
+        DataResponse_LineupRebuildResponse: {
+            /** @description Result of rebuilding a match's lineups from its demos. */
+            data: {
+                /**
+                 * Format: int32
+                 * @description Maps whose demo produced a lineup.
+                 */
+                maps: number;
+                /**
+                 * Format: int32
+                 * @description Player rows written across both sides and all maps.
+                 */
+                players: number;
             };
             /** @description Response metadata. */
             meta: components["schemas"]["Meta"];
@@ -14823,6 +14862,19 @@ export interface components {
              * @example Ban appealed and approved
              */
             reason?: string | null;
+        };
+        /** @description Result of rebuilding a match's lineups from its demos. */
+        LineupRebuildResponse: {
+            /**
+             * Format: int32
+             * @description Maps whose demo produced a lineup.
+             */
+            maps: number;
+            /**
+             * Format: int32
+             * @description Player rows written across both sides and all maps.
+             */
+            players: number;
         };
         /**
          * @description Provenance of a lineup player row (§0a).
@@ -23809,6 +23861,62 @@ export interface operations {
             };
             /** @description The match changed while the request was running */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    admin_rebuild_lineups: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Tournament ID */
+                tournament_id: string;
+                /** @description Match ID */
+                match_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminRescueRequest"];
+            };
+        };
+        responses: {
+            /** @description Lineups rebuilt */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataResponse_LineupRebuildResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Match not found */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

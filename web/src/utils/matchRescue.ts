@@ -20,6 +20,8 @@ export type SuggestedAction =
   | 'retry_completion'
   /** Enter or correct the score on the Results tab (e.g. a dropped server result). */
   | 'set_result'
+  /** Re-derive who played each map from the linked demos (`lineups_missing`). */
+  | 'rebuild_lineups'
 
 /** Every tool on the Rescue tab that depends on the match status. */
 export type RescueTool =
@@ -32,6 +34,7 @@ export type RescueTool =
   | 'reset'
   | 'reopen'
   | 'retry_completion'
+  | 'rebuild_lineups'
 
 interface ActionCopy {
   label: string
@@ -50,6 +53,7 @@ const SUGGESTED_ACTION_COPY: Record<SuggestedAction, ActionCopy> = {
   roster_check: { label: 'Check rosters', icon: 'mdi-account-search', color: 'primary' },
   retry_completion: { label: 'Retry completion', icon: 'mdi-refresh', color: 'primary' },
   set_result: { label: 'Enter the result', icon: 'mdi-scoreboard-outline', color: 'primary' },
+  rebuild_lineups: { label: 'Rebuild lineups from demos', icon: 'mdi-account-group', color: 'primary' },
 }
 
 /**
@@ -110,6 +114,10 @@ const TOOL_RULES: Record<RescueTool, (status: string) => ToolState> = {
     ['completed', 'forfeit'].includes(s)
       ? on
       : off('Only a completed or forfeited match has a completion to re-run.'),
+  rebuild_lineups: (s) =>
+    ['in_progress', 'awaiting_result', 'completed', 'disputed'].includes(s)
+      ? on
+      : off('Lineups come from the demos of maps already played; this match has not been played yet.'),
 }
 
 /** Whether `tool` applies to a match in `status`, and why not when it does not. */

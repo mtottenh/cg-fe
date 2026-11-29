@@ -240,6 +240,15 @@
           >
             Retry completion
           </RescueToolButton>
+          <RescueToolButton
+            :state="tool('rebuild_lineups')"
+            icon="mdi-account-group"
+            :loading="rescueStore.rebuildLineupsState.loading"
+            testid="rescue-rebuild-lineups"
+            @run="confirmRebuildLineups"
+          >
+            Rebuild lineups from demos
+          </RescueToolButton>
         </div>
         <v-divider class="my-3" />
         <RescueToolButton
@@ -739,6 +748,34 @@ function confirmRetryCompletion() {
   })
 }
 
+function confirmRebuildLineups() {
+  const match = props.match
+  if (!match) return
+  reasonDialog.confirm({
+    title: 'Rebuild lineups from demos',
+    message:
+      'Work out who played each map from the demos linked to this match, and replace the ' +
+      'demo-derived lineup rows. Declared lineups are kept. Safe to run more than once.',
+    action: 'Rebuild lineups',
+    defaultReason: 'Lineups missing for a played match',
+    handler: async (reason) => {
+      const result = await feedback.run(
+        () => rescueStore.rebuildLineups(props.tournamentId, match.id, reason),
+        { errorSource: rescueStore.rebuildLineupsState, rethrow: true },
+      )
+      if (result) {
+        snackbar.show(
+          result.maps > 0
+            ? `Lineups rebuilt from ${result.maps} map${result.maps === 1 ? '' : 's'} (${result.players} player rows)`
+            : 'No processed demo with known players is linked to this match yet',
+          result.maps > 0 ? 'success' : 'info',
+        )
+      }
+      await afterAction()
+    },
+  })
+}
+
 /** Run the tool a diagnosed problem points at. */
 function runSuggested(action: string) {
   switch (action as SuggestedAction) {
@@ -748,6 +785,7 @@ function runSuggested(action: string) {
     case 'reset': confirmReset(); break
     case 'retry_completion': confirmRetryCompletion(); break
     case 'set_result': emit('set-result'); break
+    case 'rebuild_lineups': confirmRebuildLineups(); break
     case 'assign_server':
     case 'reload_server':
     case 'clear_server':

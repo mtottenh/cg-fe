@@ -21,6 +21,7 @@ const ENABLED_IN: Record<RescueTool, string[]> = {
   reset: ['scheduled', 'checking_in', 'pick_ban', 'in_progress', 'awaiting_result', 'forfeit', 'cancelled', 'disputed'],
   reopen: ['forfeit', 'cancelled'],
   retry_completion: ['completed', 'forfeit'],
+  rebuild_lineups: ['in_progress', 'awaiting_result', 'completed', 'disputed'],
 }
 
 describe('toolState', () => {
@@ -46,11 +47,18 @@ describe('toolState', () => {
   })
 })
 
+describe('suggestedActionCopy — rebuild_lineups', () => {
+  it('names the lineup rebuild for the lineups_missing problem', () => {
+    expect(suggestedActionCopy('rebuild_lineups')?.label).toBe('Rebuild lineups from demos')
+  })
+})
+
 describe('suggestedActionCopy', () => {
   it('has a button for every action the diagnostics endpoint can suggest', () => {
     const actions = [
       'set_time', 'extend_checkin', 'reset_veto', 'reset', 'assign_server',
       'reload_server', 'clear_server', 'roster_check', 'retry_completion', 'set_result',
+      'rebuild_lineups',
     ]
     for (const action of actions) {
       const copy = suggestedActionCopy(action)

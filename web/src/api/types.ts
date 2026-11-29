@@ -1448,27 +1448,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/admin/tournaments/{tournament_id}/matches/{match_id}/lineups/rebuild": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Rebuild a match's lineups from its demos (admin).
-         * @description Re-runs the demo-derived lineup for every demo linked to the match,
-         *     replacing the match's demo-source rows per map.
-         */
-        post: operations["admin_rebuild_lineups"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/v1/admin/tournaments/{tournament_id}/matches/{match_id}/diagnostics": {
         parameters: {
             query?: never;
@@ -1487,7 +1466,8 @@ export interface paths {
          *     `veto_stalled`, `cancelled_by_no_show`, `forfeit_by_no_show`,
          *     `pick_ban_veto_complete_no_server`, `reservation_failed`,
          *     `reservation_stuck`, `reservation_live_match_terminal`, `roster_invalid`,
-         *     `saga_failed`, `disputed_flag_stale`.
+         *     `saga_failed`, `disputed_flag_stale`, `server_result_dropped`,
+         *     `lineups_missing`.
          */
         get: operations["admin_match_diagnostics"];
         put?: never;
@@ -1532,6 +1512,29 @@ export interface paths {
          * @description Forces a forfeit for a specific match. Only accessible by tournament admins.
          */
         post: operations["admin_forfeit_match"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/tournaments/{tournament_id}/matches/{match_id}/lineups/rebuild": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Rebuild a match's lineups from its demos (admin).
+         * @description Re-reads every demo linked to the match and replaces its per-map
+         *     demo-derived lineup rows (who actually played). Declared lineups are
+         *     untouched. Use it when the diagnostics report `lineups_missing`, or after
+         *     fixing a player's Steam link.
+         */
+        post: operations["admin_rebuild_lineups"];
         delete?: never;
         options?: never;
         head?: never;
@@ -7259,9 +7262,10 @@ export interface components {
             side_selection_mode?: string | null;
             /**
              * Format: int32
-             * @description Timeout in seconds for each action (default: 30).
+             * @description Seconds for each ban/pick. Omitted: the tournament's
+             *     `settings.veto_turn_seconds`, else 300.
              */
-            timeout_seconds?: number;
+            timeout_seconds?: number | null;
             /** @description Veto format ID to use (e.g., "bo1_veto", "bo3_veto"). */
             veto_format_id: string;
         };
@@ -7561,24 +7565,6 @@ export interface components {
                 total_eligible: number;
                 /** @description Tournament ID. */
                 tournament_id: string;
-            };
-            /** @description Response metadata. */
-            meta: components["schemas"]["Meta"];
-        };
-        /** @description Wrapper for single-item responses. */
-        DataResponse_LineupRebuildResponse: {
-            /** @description Result of rebuilding a match's lineups from its demos. */
-            data: {
-                /**
-                 * Format: int32
-                 * @description Maps whose demo produced a lineup.
-                 */
-                maps: number;
-                /**
-                 * Format: int32
-                 * @description Player rows written across both sides and all maps.
-                 */
-                players: number;
             };
             /** @description Response metadata. */
             meta: components["schemas"]["Meta"];
@@ -8691,6 +8677,18 @@ export interface components {
             data: {
                 team: components["schemas"]["LeagueTeamResponse"];
                 team_season: components["schemas"]["LeagueTeamSeasonResponse"];
+            };
+            /** @description Response metadata. */
+            meta: components["schemas"]["Meta"];
+        };
+        /** @description Wrapper for single-item responses. */
+        DataResponse_LineupRebuildResponse: {
+            /** @description Result of rebuilding a match's lineups from its demos. */
+            data: {
+                /** @description Maps (linked demos) that had players resolved to accounts. */
+                maps: number;
+                /** @description Players placed in a lineup, summed over maps. */
+                players: number;
             };
             /** @description Response metadata. */
             meta: components["schemas"]["Meta"];
@@ -14865,15 +14863,9 @@ export interface components {
         };
         /** @description Result of rebuilding a match's lineups from its demos. */
         LineupRebuildResponse: {
-            /**
-             * Format: int32
-             * @description Maps whose demo produced a lineup.
-             */
+            /** @description Maps (linked demos) that had players resolved to accounts. */
             maps: number;
-            /**
-             * Format: int32
-             * @description Player rows written across both sides and all maps.
-             */
+            /** @description Players placed in a lineup, summed over maps. */
             players: number;
         };
         /**
@@ -23870,62 +23862,6 @@ export interface operations {
             };
         };
     };
-    admin_rebuild_lineups: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Tournament ID */
-                tournament_id: string;
-                /** @description Match ID */
-                match_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["AdminRescueRequest"];
-            };
-        };
-        responses: {
-            /** @description Lineups rebuilt */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["DataResponse_LineupRebuildResponse"];
-                };
-            };
-            /** @description Unauthorized */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiError"];
-                };
-            };
-            /** @description Forbidden */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiError"];
-                };
-            };
-            /** @description Match not found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiError"];
-                };
-            };
-        };
-    };
     admin_retry_completion: {
         parameters: {
             query?: never;
@@ -24154,6 +24090,71 @@ export interface operations {
                 };
             };
             /** @description Not authorized */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Match not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    admin_rebuild_lineups: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Tournament ID */
+                tournament_id: string;
+                /** @description Match ID */
+                match_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminRescueRequest"];
+            };
+        };
+        responses: {
+            /** @description Lineups rebuilt */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataResponse_LineupRebuildResponse"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Forbidden */
             403: {
                 headers: {
                     [name: string]: unknown;

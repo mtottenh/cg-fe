@@ -122,6 +122,7 @@
         :participant1-name="participant1Name"
         :participant2-registration-id="participant2RegistrationId"
         :participant2-name="participant2Name"
+        :side-selection-mode="sideSelectionMode"
         class="mt-4"
       />
 

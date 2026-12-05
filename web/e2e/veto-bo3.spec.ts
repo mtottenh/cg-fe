@@ -65,7 +65,7 @@ import {
  *   "Your turn!" / "Ban a map" / "Pick a map"   turn prompt (VetoPanel)
  *   "Side Selection" + CT/T buttons                  VetoSideSelect (opponent)
  *   "Waiting for your opponent to select a side..."  VetoSideSelect (picker)
- *   .v-timeline chip with the side              VetoTimeline
+ *   [data-testid=veto-timeline-side] line        VetoTimeline
  */
 
 const API_URL = process.env.VITE_API_URL || 'http://localhost:3000'
@@ -351,13 +351,11 @@ test.describe('Map Veto (bo3) — picks + side selection over WebSocket', () => 
       expect(recordedPick!.side_selected_by_registration_id).toBe(scenario.p2.registrationId)
 
       // The recorded side reflects live on BOTH clients over the WebSocket
-      // (no reload): the veto history timeline shows the CT chip.
-      await expect(pageA.locator('.v-timeline').getByText('CT', { exact: true })).toBeVisible({
-        timeout: 15000,
-      })
-      await expect(pageB.locator('.v-timeline').getByText('CT', { exact: true })).toBeVisible({
-        timeout: 15000,
-      })
+      // (no reload): the veto history timeline credits the side to the
+      // opponent (P2) and says the picker starts on the other side.
+      const sideLine = (p: Page) => p.getByTestId('veto-timeline-side')
+      await expect(sideLine(pageA)).toHaveText(/chose CT \(.+ start T\)/, { timeout: 15000 })
+      await expect(sideLine(pageB)).toHaveText(/chose CT \(.+ start T\)/, { timeout: 15000 })
     } finally {
       await contextA.close()
       await contextB.close()
@@ -405,14 +403,11 @@ test.describe('Map Veto (bo3) — picks + side selection over WebSocket', () => 
       expect(['ct', 't'], 'coin_flip should auto-assign a concrete side').toContain(side)
 
       // That same side is reflected on BOTH clients live: the veto history
-      // timeline shows the side chip (CT|T) without any reload.
+      // timeline shows the drawn side (CT|T) without any reload.
       const sideUpper = side!.toUpperCase()
-      await expect(
-        pageA.locator('.v-timeline').getByText(sideUpper, { exact: true }),
-      ).toBeVisible({ timeout: 15000 })
-      await expect(
-        pageB.locator('.v-timeline').getByText(sideUpper, { exact: true }),
-      ).toBeVisible({ timeout: 15000 })
+      const expected = new RegExp(`^Coin flip: .+ start ${sideUpper} \\(`)
+      await expect(pageA.getByTestId('veto-timeline-side')).toHaveText(expected, { timeout: 15000 })
+      await expect(pageB.getByTestId('veto-timeline-side')).toHaveText(expected, { timeout: 15000 })
     } finally {
       await contextA.close()
       await contextB.close()

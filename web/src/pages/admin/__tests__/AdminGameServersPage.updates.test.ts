@@ -156,3 +156,46 @@ describe('AdminGameServersPage update badges', () => {
     expect(repairButton(w).disabled).toBe(true)
   })
 })
+
+describe('AdminGameServersPage password check', () => {
+  afterEach(() => {
+    wrapper?.unmount()
+    wrapper = null
+  })
+
+  function answerWith(row: GameServer) {
+    mockGet.mockImplementation((path: string) =>
+      Promise.resolve({
+        data: { data: path === '/v1/admin/game-servers' ? [row] : overview(), meta: { request_id: 't' } },
+      }),
+    )
+  }
+
+  it('shows a red mismatch badge on a server whose match password drifted', async () => {
+    answerWith({
+      ...server,
+      status: 'in_match',
+      password_check: {
+        reservation_id: 'res-1',
+        state: 'mismatch',
+        checked_at: new Date().toISOString(),
+        mismatch_since: new Date(Date.now() - 120_000).toISOString(),
+        fix_attempts: 3,
+        fix_total: 3,
+        last_fix_at: null,
+      },
+    })
+    const w = await mountPage()
+
+    const badge = w.find('[data-testid="password-check-badge"]')
+    expect(badge.attributes('data-state')).toBe('mismatch')
+    expect(badge.text()).toContain('MISMATCH since 2m ago · 3 attempts')
+  })
+
+  it('shows no badge on a server no reservation holds', async () => {
+    answerWith({ ...server, password_check: null })
+    const w = await mountPage()
+
+    expect(w.find('[data-testid="password-check-badge"]').exists()).toBe(false)
+  })
+})

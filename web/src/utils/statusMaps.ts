@@ -273,6 +273,18 @@ export const serverStatusMap: StatusMap<S['GameServerStatus']> = {
   error: { color: 'error', label: 'Error', icon: 'mdi-alert-octagon' },
 }
 
+/**
+ * The portal's verdict on a reservation's live `sv_password`
+ * (docs/server-console-design.md "Password verification"). Labels are the
+ * short form; `PasswordCheckBadge` adds the mismatch age and attempts.
+ */
+export const passwordCheckStateMap: StatusMap<S['PasswordCheckState']> = {
+  ok: { color: 'success', label: 'Password ok', icon: 'mdi-lock-check' },
+  mismatch: { color: 'error', label: 'Password MISMATCH', icon: 'mdi-lock-alert' },
+  unknown: { color: 'grey', label: 'Password unknown', icon: 'mdi-lock-question' },
+  unsupported: { color: 'grey', label: 'Password: agent too old', icon: 'mdi-lock-off-outline' },
+}
+
 // P-112: every `role` field on the league-team responses (member, member-with-player,
 // player-membership, and both invitation shapes) was `String` in front of
 // `LeagueTeamRole`. Typing them produced the union — and keying this map to it

@@ -6,7 +6,8 @@ import * as components from 'vuetify/components'
 import * as directives from 'vuetify/directives'
 import ServerConsoleModal from '@/components/admin/ServerConsoleModal.vue'
 import type { GameServer } from '@/stores/gameServers'
-import type { ConsoleSnapshot } from '@/stores/serverConsole'
+import type { ConsoleLogEntry, ConsoleSnapshot } from '@/stores/serverConsole'
+import type { PasswordCheck } from '@/utils/passwordCheck'
 
 /**
  * The console modal's rendering rules, which no e2e test can reach: the
@@ -15,7 +16,10 @@ import type { ConsoleSnapshot } from '@/stores/serverConsole'
  *   - an offline agent disables every action and says since when;
  *   - the Players tab joins Steam ids to portal players and greys bots;
  *   - a refused raw command lands in the log with its reason, and the
- *     Refresh button asks for a live snapshot.
+ *     Refresh button asks for a live snapshot;
+ *   - the sv_password badge and the break-glass "Re-apply match password"
+ *     button (enabled only with a connected, new-enough agent and a loaded
+ *     match; result and 409/422 shown), and system rows in the history.
  */
 
 vi.mock('@/api', async (importOriginal) => {
@@ -99,10 +103,10 @@ function ok<T>(data: T) {
 }
 
 /** Route GET calls by path so the modal's three loads each get an answer. */
-function answerGets(snap: ConsoleSnapshot) {
+function answerGets(snap: ConsoleSnapshot, history: ConsoleLogEntry[] = []) {
   mockGet.mockImplementation((path: string) => {
     if (path.endsWith('/console')) return Promise.resolve(ok(snap))
-    if (path.endsWith('/console/history')) return Promise.resolve(ok([]))
+    if (path.endsWith('/console/history')) return Promise.resolve(ok(history))
     if (path.endsWith('/maps')) return Promise.resolve(ok([]))
     return Promise.resolve(ok(null))
   })
@@ -110,12 +114,25 @@ function answerGets(snap: ConsoleSnapshot) {
 
 let wrapper: VueWrapper | null = null
 
+/**
+ * Stands in for the confirm dialog: shows its message and confirms on a
+ * click, so a test can walk a confirmed action end to end.
+ */
+const ConfirmStub = {
+  props: ['dialog'],
+  template: `<div v-if="dialog.state.open" data-testid="confirm-stub">
+    <span data-testid="confirm-title">{{ dialog.state.title }}</span>
+    <span data-testid="confirm-message">{{ dialog.state.message }}</span>
+    <button data-testid="confirm-go" @click="dialog.execute()">go</button>
+  </div>`,
+}
+
 function mountModal() {
   wrapper = mount(ServerConsoleModal, {
     props: { modelValue: true, server },
     global: {
       plugins: [vuetify],
-      stubs: { RouterLink: { template: '<a><slot /></a>' }, ConfirmDialogHost: true },
+      stubs: { RouterLink: { template: '<a><slot /></a>' }, ConfirmDialogHost: ConfirmStub },
     },
     attachTo: document.body,
   })
@@ -250,5 +267,212 @@ describe('ServerConsoleModal', () => {
 
     const liveCall = mockGet.mock.calls.find(([path]) => String(path).endsWith('/console'))
     expect(liveCall?.[1]).toEqual({ params: { path: { server_id: 'srv-1' }, query: { live: true } } })
+  })
+})
+
+describe('ServerConsoleModal password check', () => {
+  const reservation = {
+    id: 'res-1',
+    kind: 'match' as const,
+    match_id: 'match-1234567890',
+    matchzy_id: 42,
+    status: 'live' as const,
+  }
+
+  function check(overrides: Partial<PasswordCheck> = {}): PasswordCheck {
+    return {
+      reservation_id: 'res-1',
+      state: 'mismatch',
+      checked_at: new Date(Date.now() - 20_000).toISOString(),
+      mismatch_since: new Date(Date.now() - 180_000).toISOString(),
+      fix_attempts: 2,
+      fix_total: 2,
+      last_fix_at: null,
+      ...overrides,
+    }
+  }
+
+  function agent(version = '0.4.0', connected = true) {
+    return { connected, version, heartbeat_at: '2026-09-05T12:00:00Z', rcon_ok: true, reports_status: true }
+  }
+
+  function reapplyButton(): HTMLButtonElement {
+    return byTestId('action-reapply-password') as HTMLButtonElement
+  }
+
+  function reapplyReason(): string | null {
+    return byTestId('action-reapply-password-wrap')?.getAttribute('title') ?? null
+  }
+
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    mockGet.mockReset()
+    mockPost.mockReset()
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+  })
+
+  afterEach(() => {
+    wrapper?.unmount()
+    wrapper = null
+    vi.useRealTimers()
+    document.body.innerHTML = ''
+  })
+
+  it('shows a mismatch badge with its age and attempts, and offers the re-apply', async () => {
+    answerGets(snapshot({ agent: agent(), reservation, password_check: check() }))
+    mountModal()
+    await flushPromises()
+
+    const badge = byTestId('password-check-badge')
+    expect(badge?.getAttribute('data-state')).toBe('mismatch')
+    expect(badge?.textContent).toContain('Password MISMATCH since 3m ago · 2 attempts')
+    expect(badge?.getAttribute('title')).toContain('refused')
+    expect(reapplyButton().disabled).toBe(false)
+  })
+
+  it.each([
+    ['ok', 'Password ok'],
+    ['unknown', 'Password unknown'],
+    ['unsupported', 'Password: agent too old'],
+  ] as const)('renders the %s badge', async (state, label) => {
+    answerGets(snapshot({ agent: agent(), reservation, password_check: check({ state }) }))
+    mountModal()
+    await flushPromises()
+
+    const badge = byTestId('password-check-badge')
+    expect(badge?.getAttribute('data-state')).toBe(state)
+    expect(badge?.textContent).toContain(label)
+    expect(badge?.getAttribute('title')).toBeTruthy()
+  })
+
+  it('shows no badge and disables the re-apply with no match loaded', async () => {
+    answerGets(snapshot({ agent: agent(), reservation: null, password_check: null }))
+    mountModal()
+    await flushPromises()
+
+    expect(byTestId('password-check-badge')).toBeNull()
+    expect(reapplyButton().disabled).toBe(true)
+    expect(reapplyReason()).toContain('No match is loaded')
+  })
+
+  it('disables the re-apply for a reservation still pending', async () => {
+    answerGets(snapshot({ agent: agent(), reservation: { ...reservation, status: 'pending' }, password_check: check({ state: 'unknown' }) }))
+    mountModal()
+    await flushPromises()
+
+    expect(reapplyButton().disabled).toBe(true)
+    expect(reapplyReason()).toContain('No match is loaded')
+  })
+
+  it('disables the re-apply with the agent offline, and says so under a mismatch', async () => {
+    answerGets(snapshot({ agent: agent('0.4.0', false), reservation, password_check: check() }))
+    mountModal()
+    await flushPromises()
+
+    expect(reapplyButton().disabled).toBe(true)
+    expect(reapplyReason()).toContain('agent is offline')
+    expect(byTestId('reapply-blocked-reason')?.textContent).toContain('agent is offline')
+  })
+
+  it('disables the re-apply for an agent too old to set the password', async () => {
+    answerGets(snapshot({ agent: agent('0.3.0'), reservation, password_check: check({ state: 'unsupported' }) }))
+    mountModal()
+    await flushPromises()
+
+    expect(reapplyButton().disabled).toBe(true)
+    expect(reapplyReason()).toContain('older than 0.4.0')
+  })
+
+  it('confirms, re-applies, shows the verified result and refreshes the snapshot', async () => {
+    answerGets(snapshot({ agent: agent(), reservation, password_check: check() }))
+    mockPost.mockResolvedValueOnce(
+      ok({ applied: true, verified: true, error: null, password_check: check({ state: 'ok', mismatch_since: null }) }),
+    )
+    mountModal()
+    await flushPromises()
+    mockGet.mockClear()
+
+    reapplyButton().click()
+    await flushPromises()
+    expect(mockPost).not.toHaveBeenCalled()
+    const message = byTestId('confirm-message')?.textContent ?? ''
+    expect(message).toContain('not rotated')
+    expect(message).toContain('audit log')
+
+    ;(byTestId('confirm-go') as HTMLButtonElement).click()
+    await flushPromises()
+
+    expect(mockPost).toHaveBeenCalledWith('/v1/admin/game-servers/{server_id}/password/reapply', {
+      params: { path: { server_id: 'srv-1' } },
+    })
+    expect(byTestId('reapply-result')?.textContent).toContain('Re-applied and verified')
+    const paths = mockGet.mock.calls.map(([path]) => String(path))
+    expect(paths.some((p) => p.endsWith('/console'))).toBe(true)
+    expect(paths.some((p) => p.endsWith('/console/history'))).toBe(true)
+  })
+
+  it.each([
+    [{ applied: true, verified: false, error: null }, 'not verified'],
+    [{ applied: true, verified: null, error: null }, 'inconclusive'],
+    [{ applied: false, verified: null, error: 'timed out' }, 'was not applied: timed out'],
+  ])('reports a re-apply of %o', async (outcome, text) => {
+    answerGets(snapshot({ agent: agent(), reservation, password_check: check() }))
+    mockPost.mockResolvedValueOnce(ok({ ...outcome, password_check: check() }))
+    mountModal()
+    await flushPromises()
+
+    reapplyButton().click()
+    await flushPromises()
+    ;(byTestId('confirm-go') as HTMLButtonElement).click()
+    await flushPromises()
+
+    expect(byTestId('reapply-result')?.textContent).toContain(text)
+  })
+
+  it.each([
+    [409, 'no match is loaded on this server', 'Cannot re-apply the match password: no match is loaded'],
+    [422, 'needs portal-server-agent 0.4.0 or later', 'The agent is too old to set the password'],
+  ])('explains a %i', async (status, detail, text) => {
+    answerGets(snapshot({ agent: agent(), reservation, password_check: check() }))
+    mockPost.mockResolvedValueOnce({ data: undefined, error: { status, detail } })
+    mountModal()
+    await flushPromises()
+
+    reapplyButton().click()
+    await flushPromises()
+    ;(byTestId('confirm-go') as HTMLButtonElement).click()
+    await flushPromises()
+
+    expect(byTestId('reapply-result')?.textContent).toContain(text)
+  })
+
+  it('shows the portal\'s own commands as "system" in the history', async () => {
+    const row = (overrides: Partial<ConsoleLogEntry>): ConsoleLogEntry => ({
+      id: 'cmd-1',
+      server_id: 'srv-1',
+      reservation_id: 'res-1',
+      admin_user_id: null,
+      admin_username: null,
+      kind: 'set_password',
+      command: 'sv_password ****',
+      output: 'applied; verified: true',
+      ok: true,
+      force: false,
+      created_at: '2026-09-05T12:00:00Z',
+      ...overrides,
+    })
+    answerGets(snapshot({ agent: agent(), reservation, password_check: check() }), [
+      row({}),
+      row({ id: 'cmd-2', admin_user_id: 'u-1', admin_username: 'alice', created_at: '2026-09-05T12:01:00Z' }),
+    ])
+    mountModal()
+    await flushPromises()
+
+    await switchTab('console-tab-console')
+    const entries = Array.from(document.body.querySelectorAll('[data-kind="set_password"]')).map((e) => e.textContent ?? '')
+    expect(entries).toHaveLength(2)
+    expect(entries[0]).toContain('system')
+    expect(entries[1]).toContain('alice')
+    expect(entries[1]).not.toContain('system')
   })
 })

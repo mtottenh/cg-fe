@@ -294,7 +294,7 @@ everyone through roster lockdown **[R]**:
 | restart_warmup | `css_restart` with a match loaded (verify), else `mp_warmup_start` then `mp_restartgame 1` as two frames |
 | kick_bots | `bot_kick` |
 | broadcast `{message}` | `say "<message>"` |
-| set_password `{password}` | `sv_password "<password>"` (audited as `sv_password ****`) |
+| set_password | Not an action. Supported since agent 0.4.0 through the agent's dedicated `set_password` command, sent only by the portal with the reservation's own password (automatic re-apply, or the break-glass endpoint in §5.6); audited as `sv_password ****`. `sv_password` stays refused through the raw passthrough and `exec`, at the API and at the agent. |
 | kick_player `{userid, reason}` | `kickid <userid> "<reason>"` (verify whether `kickid` takes a `[U:1:n]` id, which would avoid the userid race) |
 | practice_start `{until}` | booking hold, then `matchzy_kick_when_no_match_loaded false`, then `css_prac` if 0.8.15 exposes it, else `exec MatchZy/prac.cfg` (verify) |
 | practice_stop | `css_exitprac` if it exists, else `exec MatchZy/warmup.cfg` (a bare cvar flip would leave `sv_cheats 1` on an available server) (verify); then `matchzy_kick_when_no_match_loaded true` and delete the hold |
@@ -333,7 +333,9 @@ CREATE INDEX ON admin_server_commands (server_id, created_at DESC);
 ```
 
 Every console endpoint writes one row; `set_password` stores `sv_password
-****`. Live outputs are bounded at 64 KiB at the API before anything else
+****`. `admin_user_id` is nullable (migration 0107): a row the portal wrote
+on its own — an automatic password re-apply (§5.6) — has none, and the
+console history shows it as "system". Live outputs are bounded at 64 KiB at the API before anything else
 looks at them (an RCON reply can be 1 MiB) and stripped of control
 characters except newline and tab **[R]**. The tracing line stays, without
 the command text for masked verbs. The Console tab's history for a server
@@ -346,6 +348,51 @@ Snapshot players are joined to `players.steam_id_64` in one query
 (`WHERE steam_id_64 = ANY($1::bigint[])`), returning `{id, display_name}`
 where matched. `players.steam_id` (the textual Steam2/3 id) is not the
 canonical column **[R]**.
+
+### 5.6 Password verification
+
+The 2026-12-05 incident: MatchZy applied the reservation's `sv_password` at
+`load_match`, but after the map change the live value was the box default,
+and every player holding the site's password was refused. The check is
+therefore periodic and cause-agnostic.
+
+- **Detection.** Agent 0.4.0+ reports `sv_password_sha256` (SHA-256 of the
+  live value, null when unreadable) on every heartbeat. The API compares it
+  with the SHA-256 of the reservation's `connect_password` in memory; neither
+  the password nor a hash is logged or stored, only the verdict. Only
+  `configuring`, `ready` and `live` reservations are judged, and a
+  `configuring` one only 15 s after MatchZy fetched its config.
+- **Confirmation.** One stray reading is not acted on: a mismatch becomes
+  the verdict after 2 mismatching heartbeats in a row (readings more than
+  75 s apart start the streak again). The verdict is `ok`, `mismatch`,
+  `unknown` (not checked yet, unreadable, or older than 90 s) or
+  `unsupported` (agent older than 0.4.0), exposed as `password_check`
+  `{reservation_id, state, checked_at, mismatch_since, fix_attempts,
+  fix_total, last_fix_at}` on the admin game-server DTO and the console
+  snapshot (null when no reservation holds the server). Logging is
+  transition-only.
+- **Automatic re-apply** (`PORTAL_GAMESERVER_PASSWORD_ENFORCE`). On a
+  confirmed mismatch the portal sends the agent's `set_password` with the
+  reservation's password, at most once per 60 s; it pauses after 5
+  consecutive attempts (the run resets once the password has matched on 3
+  heartbeats in a row) and stops for the reservation's life after 20. Each
+  attempt is audited in `admin_server_commands` as `sv_password ****` with
+  no admin (shown as "system").
+- **Break-glass.** `POST /v1/admin/game-servers/{id}/password/reapply`
+  (`admin.servers.manage`) sends the same command on demand, regardless of
+  the automatic bounds, and returns `{applied, verified, error,
+  password_check}`: `verified` is the agent's read-back (null when
+  inconclusive). 409 when no configuring/ready/live reservation holds the
+  server or the agent is not connected; 422 when the agent is too old; 404
+  for an unknown server. Audited either way.
+- **It re-applies, it never rotates.** Both paths set the password players
+  were already given; changing it would lock out everyone who has it.
+
+Web: the console header and the Game Servers table show a password badge —
+ok (green), MISMATCH since … with the attempt count (red), unknown (grey),
+agent too old (muted), each with a tooltip. The console's Now tab has
+"Re-apply match password…", behind a confirmation, disabled with the reason
+when no match is loaded, the agent is offline, or it is too old.
 
 ## 6. Web: `cg-fe` 0.5.0
 

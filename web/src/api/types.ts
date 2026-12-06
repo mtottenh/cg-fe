@@ -779,6 +779,36 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/admin/game-servers/{server_id}/password/reapply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Break-glass: re-apply the live reservation's connect password on the
+         *     server (§5.6).
+         * @description Sends the agent's `set_password` (which reads the value
+         *     back), audits it as `sv_password ****`, and returns the read-back and
+         *     the verdict. It re-applies the password players were given; it never
+         *     rotates it.
+         *
+         *     Errors carry no `password_check` (the RFC 7807 body has no room for
+         *     it): on a 422 from an agent that turned out not to know `set_password`
+         *     nothing changed on the server, and the verdict is on the admin
+         *     game-server DTO / console snapshot as before. The attempt is audited
+         *     either way.
+         */
+        post: operations["reapply_password"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/admin/game-servers/{server_id}/revoke": {
         parameters: {
             query?: never;
@@ -6212,13 +6242,20 @@ export interface components {
         };
         /** @description One audited console command. */
         AdminServerCommandResponse: {
-            admin_user_id: string;
+            /**
+             * @description Null for a command the portal sent on its own (an automatic
+             *     `set_password` re-apply).
+             */
+            admin_user_id?: string | null;
             admin_username?: string | null;
             command: string;
             created_at: string;
             force: boolean;
             id: string;
-            /** @description `raw`, `map_change`, or `action:<name>`. */
+            /**
+             * @description `raw`, `map_change`, `action:<name>`, `update:<op>`,
+             *     `update_result:<op>`, `matchzy_overrides` or `set_password`.
+             */
             kind: string;
             ok: boolean;
             output?: string | null;
@@ -6783,6 +6820,11 @@ export interface components {
             live: boolean;
             /** @description Why a requested live fetch fell back to stored data. */
             live_error?: string | null;
+            /**
+             * @description Whether the live `sv_password` is the reservation's (§5.6); null
+             *     when no reservation holds the server.
+             */
+            password_check?: null | components["schemas"]["PasswordCheckResponse"];
             /** @description The `status` text the parse came from, addresses redacted. */
             raw_status?: string | null;
             reservation?: null | components["schemas"]["ConsoleReservation"];
@@ -7608,6 +7650,11 @@ export interface components {
                 live: boolean;
                 /** @description Why a requested live fetch fell back to stored data. */
                 live_error?: string | null;
+                /**
+                 * @description Whether the live `sv_password` is the reservation's (§5.6); null
+                 *     when no reservation holds the server.
+                 */
+                password_check?: null | components["schemas"]["PasswordCheckResponse"];
                 /** @description The `status` text the parse came from, addresses redacted. */
                 raw_status?: string | null;
                 reservation?: null | components["schemas"]["ConsoleReservation"];
@@ -8342,6 +8389,11 @@ export interface components {
                 /** @description When the last `status` arrived; absent when the agent sends none. */
                 last_status_at?: string | null;
                 name: string;
+                /**
+                 * @description Whether the live `sv_password` is the one players were given, for
+                 *     the reservation holding the server; null when none does.
+                 */
+                password_check?: null | components["schemas"]["PasswordCheckResponse"];
                 /** Format: int32 */
                 port: number;
                 region: string;
@@ -9183,6 +9235,25 @@ export interface components {
                  * @description Last update timestamp.
                  */
                 updated_at: string;
+            };
+            /** @description Response metadata. */
+            meta: components["schemas"]["Meta"];
+        };
+        /** @description Wrapper for single-item responses. */
+        DataResponse_PasswordReapplyResponse: {
+            /** @description Result of re-applying the match password. */
+            data: {
+                /** @description Whether the agent ran `sv_password`. */
+                applied: boolean;
+                /** @description Why it was not applied (agent error or timeout). */
+                error?: string | null;
+                password_check: components["schemas"]["PasswordCheckResponse"];
+                /**
+                 * @description The agent's read-back: true = the live value now matches, false =
+                 *     it still does not, null = the read-back was inconclusive (or
+                 *     nothing was applied).
+                 */
+                verified?: boolean | null;
             };
             /** @description Response metadata. */
             meta: components["schemas"]["Meta"];
@@ -10774,13 +10845,20 @@ export interface components {
         /** @description Wrapper for single-item responses. */
         DataResponse_Vec_AdminServerCommandResponse: {
             data: {
-                admin_user_id: string;
+                /**
+                 * @description Null for a command the portal sent on its own (an automatic
+                 *     `set_password` re-apply).
+                 */
+                admin_user_id?: string | null;
                 admin_username?: string | null;
                 command: string;
                 created_at: string;
                 force: boolean;
                 id: string;
-                /** @description `raw`, `map_change`, or `action:<name>`. */
+                /**
+                 * @description `raw`, `map_change`, `action:<name>`, `update:<op>`,
+                 *     `update_result:<op>`, `matchzy_overrides` or `set_password`.
+                 */
                 kind: string;
                 ok: boolean;
                 output?: string | null;
@@ -11286,6 +11364,11 @@ export interface components {
                 /** @description When the last `status` arrived; absent when the agent sends none. */
                 last_status_at?: string | null;
                 name: string;
+                /**
+                 * @description Whether the live `sv_password` is the one players were given, for
+                 *     the reservation holding the server; null when none does.
+                 */
+                password_check?: null | components["schemas"]["PasswordCheckResponse"];
                 /** Format: int32 */
                 port: number;
                 region: string;
@@ -14265,6 +14348,11 @@ export interface components {
             /** @description When the last `status` arrived; absent when the agent sends none. */
             last_status_at?: string | null;
             name: string;
+            /**
+             * @description Whether the live `sv_password` is the one players were given, for
+             *     the reservation holding the server; null when none does.
+             */
+            password_check?: null | components["schemas"]["PasswordCheckResponse"];
             /** Format: int32 */
             port: number;
             region: string;
@@ -16020,6 +16108,53 @@ export interface components {
          * @enum {string}
          */
         ParticipationStatus: "confirmed" | "no_show" | "left_early" | "substituted" | "removed";
+        /**
+         * @description The portal's verdict on the live `sv_password` of the reservation
+         *     holding a server (§5.6). Never carries the password or a hash of it.
+         */
+        PasswordCheckResponse: {
+            /** @description When a heartbeat last carried a verdict. */
+            checked_at?: string | null;
+            /**
+             * Format: int32
+             * @description Consecutive automatic re-applies (the portal pauses at 5; the run
+             *     resets once the password has matched on 3 heartbeats in a row).
+             */
+            fix_attempts: number;
+            /**
+             * Format: int32
+             * @description Automatic re-applies over the reservation's life; at 20 the portal
+             *     stops re-applying for good and leaves any mismatch to an admin.
+             */
+            fix_total: number;
+            /** @description When the password was last re-applied, automatically or by an admin. */
+            last_fix_at?: string | null;
+            /** @description When the current mismatch was first seen. */
+            mismatch_since?: string | null;
+            /** @description The reservation checked. */
+            reservation_id: string;
+            state: components["schemas"]["PasswordCheckState"];
+        };
+        /**
+         * @description The portal's verdict on a reservation's live `sv_password`
+         *     (docs/server-console-design.md §5.6).
+         * @enum {string}
+         */
+        PasswordCheckState: "ok" | "mismatch" | "unknown" | "unsupported";
+        /** @description Result of re-applying the match password. */
+        PasswordReapplyResponse: {
+            /** @description Whether the agent ran `sv_password`. */
+            applied: boolean;
+            /** @description Why it was not applied (agent error or timeout). */
+            error?: string | null;
+            password_check: components["schemas"]["PasswordCheckResponse"];
+            /**
+             * @description The agent's read-back: true = the live value now matches, false =
+             *     it still does not, null = the read-back was inconclusive (or
+             *     nothing was applied).
+             */
+            verified?: boolean | null;
+        };
         /** @description Request to perform a veto action (ban or pick). */
         PerformVetoActionRequest: {
             /** @description Map ID to ban or pick. */
@@ -21720,6 +21855,65 @@ export interface operations {
             };
             /** @description Agent not connected */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    reapply_password: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Game server ID */
+                server_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Re-apply sent (see applied/verified) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataResponse_PasswordReapplyResponse"];
+                };
+            };
+            /** @description Missing admin.servers.manage */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Server not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description No live match reservation on the server, or the agent is not connected (or dropped while the command was sent) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The agent is too old to set the password (needs 0.4.0+) */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

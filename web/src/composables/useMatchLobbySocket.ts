@@ -155,6 +155,12 @@ export interface LiveScoreUpdateMessage {
   team1_score: number
   team2_score: number
   round_number?: number | null
+  /**
+   * Series tally in maps won (participant 1 / 2), sent with the update that
+   * follows a finished map; absent on per-round updates.
+   */
+  team1_maps_won?: number | null
+  team2_maps_won?: number | null
 }
 
 export interface ErrorMessage {

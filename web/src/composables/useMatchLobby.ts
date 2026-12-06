@@ -178,6 +178,11 @@ export function useMatchLobby(
         team2_score: msg.team2_score,
         round_number: msg.round_number,
       })
+      // A finished map carries the series tally: the match's own score is
+      // only re-read on a status change, so take it from here.
+      if (msg.team1_maps_won != null && msg.team2_maps_won != null) {
+        matchServerStore.applyMapsWon({ team1: msg.team1_maps_won, team2: msg.team2_maps_won })
+      }
     },
     timeout_warning(msg: TimeoutWarningMessage) {
       timeoutWarning.value = {

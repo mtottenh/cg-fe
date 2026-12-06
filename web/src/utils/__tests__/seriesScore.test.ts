@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { seriesScoreProblem, winsRequired } from '@/utils/seriesScore'
+import { seriesScore, seriesScoreProblem, winsRequired } from '@/utils/seriesScore'
 
 describe('winsRequired', () => {
   it('maps each best-of to the wins that end it', () => {
@@ -39,5 +39,32 @@ describe('seriesScoreProblem', () => {
 
   it('leaves an unknown format to the API', () => {
     expect(seriesScoreProblem('custom', 7, 3)).toBeNull()
+  })
+})
+
+describe('seriesScore', () => {
+  it('shows the stored score until a map result is pushed', () => {
+    expect(seriesScore({ participant1_score: 1, participant2_score: 0 }, null)).toEqual({
+      participant1: 1,
+      participant2: 0,
+    })
+  })
+
+  it('takes the pushed maps-won tally so the score moves after each map', () => {
+    expect(seriesScore({ participant1_score: 0, participant2_score: 0 }, { team1: 1, team2: 0 })).toEqual({
+      participant1: 1,
+      participant2: 0,
+    })
+    expect(seriesScore({ participant1_score: null, participant2_score: null }, { team1: 0, team2: 1 })).toEqual({
+      participant1: 0,
+      participant2: 1,
+    })
+  })
+
+  it('never goes backwards when a later match read has seen more maps', () => {
+    expect(seriesScore({ participant1_score: 1, participant2_score: 1 }, { team1: 1, team2: 0 })).toEqual({
+      participant1: 1,
+      participant2: 1,
+    })
   })
 })

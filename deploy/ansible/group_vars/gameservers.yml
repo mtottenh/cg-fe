@@ -70,6 +70,9 @@ gameserver_lgsm_auto_repair: true
 # Nightly game-build update (LinuxGSM and plugin updates are admin-initiated).
 # It restarts CS2, so it only runs when nobody is connected; set
 # gameserver_update_cron_enabled to false to switch it off entirely.
-gameserver_update_cron_enabled: true
+# OFF since 2026-12-05: the nightly update could restart CS2 mid-match.
+# Re-enable only after portal-server-agent >= 0.4.0 is deployed AND its README
+# non-live-server checklist (match guard, sv_password read-back) is verified.
+gameserver_update_cron_enabled: false
 gameserver_update_cron_hour: 1
 gameserver_update_cron_minute: 0

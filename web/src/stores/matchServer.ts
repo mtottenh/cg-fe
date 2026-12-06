@@ -134,6 +134,16 @@ export const useMatchServerStore = defineStore('matchServer', () => {
     mapsWon.value = { ...tally }
   }
 
+  /**
+   * Drop the pushed tally once the match has been re-read: the API stores
+   * the score before broadcasting it, so the read is at least as new, and
+   * it also carries admin corrections (a voided or flipped map) that no
+   * push announces.
+   */
+  function clearMapsWon() {
+    mapsWon.value = null
+  }
+
   async function fetchSubstitutions(matchId: string): Promise<Substitution[]> {
     return withActionState(
       substitutionState,
@@ -218,6 +228,7 @@ export const useMatchServerStore = defineStore('matchServer', () => {
     applyAssignmentUpdate,
     applyLiveScore,
     applyMapsWon,
+    clearMapsWon,
     isActive,
     clear,
   }

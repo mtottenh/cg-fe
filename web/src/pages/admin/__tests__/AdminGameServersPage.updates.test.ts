@@ -189,7 +189,7 @@ describe('AdminGameServersPage password check', () => {
 
     const badge = w.find('[data-testid="password-check-badge"]')
     expect(badge.attributes('data-state')).toBe('mismatch')
-    expect(badge.text()).toContain('MISMATCH since 2m ago · 3 attempts')
+    expect(badge.text()).toContain('MISMATCH for 2m · 3 attempts')
   })
 
   it('shows no badge on a server no reservation holds', async () => {

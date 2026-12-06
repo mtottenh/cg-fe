@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest'
 import {
   passwordCheckBadge,
   reapplyBlockedReason,
+  elapsed,
   relativeAge,
   type PasswordCheck,
 } from '@/utils/passwordCheck'
@@ -46,7 +47,7 @@ describe('passwordCheckBadge', () => {
       NOW,
     )!
     expect(b.color).toBe('error')
-    expect(b.label).toBe('Password MISMATCH since 3m ago · 2 attempts')
+    expect(b.label).toBe('Password MISMATCH for 3m · 2 attempts')
     expect(b.tooltip).toContain('players joining with the password the site gave them are refused')
     expect(b.tooltip).toContain('Last re-applied 1m ago')
     expect(b.tooltip).not.toContain('paused')
@@ -109,5 +110,13 @@ describe('relativeAge', () => {
     expect(relativeAge('2026-12-05T18:00:00Z', NOW)).toBe('2h ago')
     expect(relativeAge('2026-12-03T20:00:00Z', NOW)).toBe('2d ago')
     expect(relativeAge(null, NOW)).toBe('')
+  })
+})
+
+describe('elapsed', () => {
+  it('is the bare duration the mismatch badge says it has lasted', () => {
+    expect(elapsed('2026-12-05T19:57:00Z', NOW)).toBe('3m')
+    expect(elapsed(undefined, NOW)).toBe('')
+    expect(elapsed('not a date', NOW)).toBe('')
   })
 })

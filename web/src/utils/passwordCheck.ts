@@ -25,16 +25,22 @@ export interface PasswordCheckBadge {
   tooltip: string
 }
 
-/** "45s ago", "3m ago", "2h ago", "1d ago". */
-export function relativeAge(iso: string | null | undefined, now: Date = new Date()): string {
+/** Time since `iso`: "45s", "3m", "2h", "1d"; empty when absent or invalid. */
+export function elapsed(iso: string | null | undefined, now: Date = new Date()): string {
   if (!iso) return ''
   const t = new Date(iso).getTime()
   if (Number.isNaN(t)) return ''
   const seconds = Math.max(0, Math.floor((now.getTime() - t) / 1000))
-  if (seconds < 60) return `${seconds}s ago`
-  if (seconds < 3600) return `${Math.floor(seconds / 60)}m ago`
-  if (seconds < 86400) return `${Math.floor(seconds / 3600)}h ago`
-  return `${Math.floor(seconds / 86400)}d ago`
+  if (seconds < 60) return `${seconds}s`
+  if (seconds < 3600) return `${Math.floor(seconds / 60)}m`
+  if (seconds < 86400) return `${Math.floor(seconds / 3600)}h`
+  return `${Math.floor(seconds / 86400)}d`
+}
+
+/** "45s ago", "3m ago", "2h ago", "1d ago". */
+export function relativeAge(iso: string | null | undefined, now: Date = new Date()): string {
+  const e = elapsed(iso, now)
+  return e ? `${e} ago` : ''
 }
 
 function checkedClause(check: PasswordCheck, now: Date): string {
@@ -64,7 +70,8 @@ export function passwordCheckBadge(
           checkedClause(check, now),
       }
     case 'mismatch': {
-      const since = check.mismatch_since ? ` since ${relativeAge(check.mismatch_since, now)}` : ''
+      const lasting = elapsed(check.mismatch_since, now)
+      const since = lasting ? ` for ${lasting}` : ''
       const attempts = `${check.fix_attempts} attempt${check.fix_attempts === 1 ? '' : 's'}`
       const paused =
         check.fix_total >= PASSWORD_FIX_MAX_TOTAL

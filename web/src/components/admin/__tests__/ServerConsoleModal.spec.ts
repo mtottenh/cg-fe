@@ -325,7 +325,7 @@ describe('ServerConsoleModal password check', () => {
 
     const badge = byTestId('password-check-badge')
     expect(badge?.getAttribute('data-state')).toBe('mismatch')
-    expect(badge?.textContent).toContain('Password MISMATCH since 3m ago · 2 attempts')
+    expect(badge?.textContent).toContain('Password MISMATCH for 3m · 2 attempts')
     expect(badge?.getAttribute('title')).toContain('refused')
     expect(reapplyButton().disabled).toBe(false)
   })

@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { createApp, defineComponent, h } from 'vue'
+import { createApp, defineComponent, h, nextTick, ref } from 'vue'
 
 const authToken = vi.hoisted(() => ({ value: 'test-token' as string | null }))
 vi.mock('@/api/client', () => ({
@@ -56,12 +56,12 @@ class FakeWebSocket {
   }
 }
 
-function mountSocket() {
+function mountSocket(matchId: () => string | null = () => 'match-1') {
   let socket!: ReturnType<typeof useMatchLobbySocket>
   const app = createApp(
     defineComponent({
       setup() {
-        socket = useMatchLobbySocket(() => 'match-1')
+        socket = useMatchLobbySocket(matchId)
         return () => h('div')
       },
     }),
@@ -263,6 +263,80 @@ describe('useMatchLobbySocket reconnect behavior', () => {
     ws.message({ type: 'veto_state_update', session: { id: 's1' } })
     expect(onUpdate).toHaveBeenCalledTimes(1)
 
+    app.unmount()
+  })
+})
+
+describe('useMatchLobbySocket across matches', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+    authToken.value = 'test-token'
+    FakeWebSocket.instances = []
+    vi.stubGlobal('WebSocket', FakeWebSocket)
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    vi.useRealTimers()
+  })
+
+  function mountFor(id: { value: string | null }) {
+    return mountSocket(() => id.value)
+  }
+
+  it("reconnects for the new match and stops delivering the old match's frames", async () => {
+    const id = ref<string | null>('match-a')
+    const { socket, app } = mountFor(id)
+    const onScore = vi.fn()
+    socket.onMessage({ live_score_update: onScore })
+    socket.connect()
+    const a = FakeWebSocket.instances[0]!
+    a.open()
+    expect(a.url).toContain('/match-a')
+
+    id.value = 'match-b'
+    await nextTick()
+
+    expect(a.readyState).toBe(3)
+    expect(FakeWebSocket.instances).toHaveLength(2)
+    const b = FakeWebSocket.instances[1]!
+    expect(b.url).toContain('/match-b')
+
+    // A frame still in flight on A's socket must not reach B's page.
+    a.message({ type: 'live_score_update', map_number: 0, team1_score: 13, team2_score: 2, team1_maps_won: 1, team2_maps_won: 0 })
+    expect(onScore).not.toHaveBeenCalled()
+    b.open()
+    b.message({ type: 'live_score_update', map_number: 0, team1_score: 1, team2_score: 0 })
+    expect(onScore).toHaveBeenCalledTimes(1)
+
+    app.unmount()
+  })
+
+  it('opens nothing on a match change when no socket was in use', async () => {
+    const id = ref<string | null>('match-a')
+    const { app } = mountFor(id)
+
+    id.value = 'match-b'
+    await nextTick()
+
+    expect(FakeWebSocket.instances).toHaveLength(0)
+    app.unmount()
+  })
+
+  it('closes the socket when the page loses its match', async () => {
+    const id = ref<string | null>('match-a')
+    const { socket, app } = mountFor(id)
+    socket.connect()
+    const a = FakeWebSocket.instances[0]!
+    a.open()
+
+    id.value = null
+    await nextTick()
+
+    expect(a.readyState).toBe(3)
+    expect(socket.connected.value).toBe(false)
+    vi.advanceTimersByTime(60_000)
+    expect(FakeWebSocket.instances).toHaveLength(1)
     app.unmount()
   })
 })

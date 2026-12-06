@@ -39,11 +39,13 @@ export function seriesScoreProblem(
 }
 
 /**
- * The series score to show for a match: the match's stored score, or the
- * tally the lobby socket pushed after the latest map (`team1_maps_won` /
- * `team2_maps_won` on `live_score_update`), whichever has seen more maps.
- * The API now updates the stored score after every map too, so the two
- * converge on the next match read; the pushed tally only makes it live.
+ * The series score to show for a match: the tally the lobby socket pushed
+ * after the latest map (`team1_maps_won` / `team2_maps_won` on
+ * `live_score_update`) while there is one, else the match's stored score.
+ * The caller drops the pushed tally whenever the match is re-read (the API
+ * persists the score before broadcasting it, and a re-read also carries
+ * admin corrections), so the push only bridges a map result and the next
+ * read.
  */
 export function seriesScore(
   stored: { participant1_score?: number | null; participant2_score?: number | null },
@@ -52,7 +54,5 @@ export function seriesScore(
   const p1 = stored.participant1_score ?? null
   const p2 = stored.participant2_score ?? null
   if (!pushed) return { participant1: p1, participant2: p2 }
-  const storedMaps = (p1 ?? 0) + (p2 ?? 0)
-  if (storedMaps > pushed.team1 + pushed.team2) return { participant1: p1, participant2: p2 }
   return { participant1: pushed.team1, participant2: pushed.team2 }
 }

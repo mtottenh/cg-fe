@@ -614,6 +614,10 @@ const matchLobby = useMatchLobby(matchIdRef, userRegistrationId, canCheckIn)
 const liveSeriesScore = computed(() =>
   seriesScore(match.value ?? {}, matchServerStore.mapsWon),
 )
+// Every match read replaces the object; from then on its stored score (which
+// the API wrote before pushing the tally, and which carries admin
+// corrections) is the truth.
+watch(match, () => matchServerStore.clearMapsWon())
 provideMatchLobby(matchLobby)
 
 // The veto panel mounts (and reads the then-pending session) when check-in

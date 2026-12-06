@@ -61,10 +61,17 @@ describe('seriesScore', () => {
     })
   })
 
-  it('never goes backwards when a later match read has seen more maps', () => {
-    expect(seriesScore({ participant1_score: 1, participant2_score: 1 }, { team1: 1, team2: 0 })).toEqual({
-      participant1: 1,
+  it('prefers the push over the stored score until the caller drops it on a re-read', () => {
+    // The caller clears the push on every match read, so a push that is
+    // present is newer than the stored score it sits beside.
+    expect(seriesScore({ participant1_score: 1, participant2_score: 1 }, { team1: 2, team2: 1 })).toEqual({
+      participant1: 2,
       participant2: 1,
+    })
+    // An admin correction lowers the stored score; once the push is dropped it shows.
+    expect(seriesScore({ participant1_score: 1, participant2_score: 0 }, null)).toEqual({
+      participant1: 1,
+      participant2: 0,
     })
   })
 })

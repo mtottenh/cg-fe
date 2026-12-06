@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { createApp, defineComponent, h, ref } from 'vue'
+import { createApp, defineComponent, h, nextTick, ref } from 'vue'
 import { setActivePinia, createPinia } from 'pinia'
 
 /**
@@ -34,11 +34,15 @@ vi.mock('@/composables/useMatchLobbySocket', async () => {
 import { useMatchLobby } from '@/composables/useMatchLobby'
 import { useMatchServerStore, type MatchServer } from '@/stores/matchServer'
 
+const matchId = ref<string | null>('match-1')
+let lobby!: ReturnType<typeof useMatchLobby>
+
 function mountLobby() {
+  matchId.value = 'match-1'
   const app = createApp(
     defineComponent({
       setup() {
-        useMatchLobby(ref<string | null>('match-1'), ref<string | null>('reg-a'))
+        lobby = useMatchLobby(matchId, ref<string | null>('reg-a'))
         return () => h('div')
       },
     }),
@@ -98,7 +102,27 @@ describe('useMatchLobby live score', () => {
     })
     expect(store.mapsWon).toEqual({ team1: 1, team2: 1 })
 
-    store.clear()
+    store.clearMapsWon()
     expect(store.mapsWon).toBeNull()
+    expect(store.reservation?.live_score?.map_number).toBe(1)
+  })
+
+  it("forgets the old match's lobby when the page moves to another match", async () => {
+    socketState.handlers.chat!({
+      type: 'chat',
+      id: 'c1',
+      chat_type: 'all',
+      author: { user_id: 'u1', username: 'alice', registration_id: null },
+      content: 'gg',
+      timestamp: '2026-12-05T20:00:00Z',
+    })
+    socketState.handlers.spectator_count!({ type: 'spectator_count', count: 4 })
+    expect(lobby.chatMessages.value).toHaveLength(1)
+
+    matchId.value = 'match-2'
+    await nextTick()
+
+    expect(lobby.chatMessages.value).toHaveLength(0)
+    expect(lobby.spectatorCount.value).toBe(0)
   })
 })

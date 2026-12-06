@@ -389,7 +389,7 @@ therefore periodic and cause-agnostic.
   were already given; changing it would lock out everyone who has it.
 
 Web: the console header and the Game Servers table show a password badge —
-ok (green), MISMATCH since … with the attempt count (red), unknown (grey),
+ok (green), MISMATCH for … with the attempt count (red), unknown (grey),
 agent too old (muted), each with a tooltip. The console's Now tab has
 "Re-apply match password…", behind a confirmation, disabled with the reason
 when no match is loaded, the agent is offline, or it is too old.

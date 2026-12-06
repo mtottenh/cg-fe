@@ -411,6 +411,22 @@ export function useMatchLobby(
     }
   })
 
+  // The page is reused when navigating between matches; the socket layer
+  // reconnects for the new match, and nothing the old lobby said may show
+  // in the new one.
+  watch(matchId, (id, prev) => {
+    if (id === prev) return
+    chatMessages.value = []
+    chatError.value = null
+    participants.value = []
+    spectatorCount.value = 0
+    userRole.value = null
+    timeoutWarning.value = null
+    coinFlipResult.value = null
+    stopCountdown()
+    timeRemaining.value = null
+  })
+
   onUnmounted(() => {
     stopCountdown()
     socket.disconnect()

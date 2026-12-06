@@ -9247,6 +9247,7 @@ export interface components {
                 applied: boolean;
                 /** @description Why it was not applied (agent error or timeout). */
                 error?: string | null;
+                /** @description The verdict after the re-apply. */
                 password_check: components["schemas"]["PasswordCheckResponse"];
                 /**
                  * @description The agent's read-back: true = the live value now matches, false =
@@ -16147,6 +16148,7 @@ export interface components {
             applied: boolean;
             /** @description Why it was not applied (agent error or timeout). */
             error?: string | null;
+            /** @description The verdict after the re-apply. */
             password_check: components["schemas"]["PasswordCheckResponse"];
             /**
              * @description The agent's read-back: true = the live value now matches, false =

@@ -178,6 +178,11 @@ export function useMatchLobby(
         team2_score: msg.team2_score,
         round_number: msg.round_number,
       })
+      // A finished map carries the series tally: the match's own score is
+      // only re-read on a status change, so take it from here.
+      if (msg.team1_maps_won != null && msg.team2_maps_won != null) {
+        matchServerStore.applyMapsWon({ team1: msg.team1_maps_won, team2: msg.team2_maps_won })
+      }
     },
     timeout_warning(msg: TimeoutWarningMessage) {
       timeoutWarning.value = {
@@ -404,6 +409,22 @@ export function useMatchLobby(
     if (actionDeadline.value && phase.value !== 'completed' && phase.value !== 'cancelled') {
       startCountdown()
     }
+  })
+
+  // The page is reused when navigating between matches; the socket layer
+  // reconnects for the new match, and nothing the old lobby said may show
+  // in the new one.
+  watch(matchId, (id, prev) => {
+    if (id === prev) return
+    chatMessages.value = []
+    chatError.value = null
+    participants.value = []
+    spectatorCount.value = 0
+    userRole.value = null
+    timeoutWarning.value = null
+    coinFlipResult.value = null
+    stopCountdown()
+    timeRemaining.value = null
   })
 
   onUnmounted(() => {

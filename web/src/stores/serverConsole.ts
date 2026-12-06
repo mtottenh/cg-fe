@@ -18,6 +18,7 @@ type ConsoleAction = components['schemas']['ConsoleAction']
 type ConsoleActionArgs = components['schemas']['ConsoleActionArgs']
 type ConsoleActionResult = components['schemas']['ConsoleActionResponse']
 type CommandResult = components['schemas']['SendCommandResponse']
+type PasswordReapplyResult = components['schemas']['PasswordReapplyResponse']
 
 /**
  * The admin server console (docs/server-console-design.md §6): one
@@ -34,6 +35,7 @@ export const useServerConsoleStore = defineStore('serverConsole', () => {
   const changeMapState = createActionState()
   const runActionState = createActionState()
   const runCommandState = createActionState()
+  const reapplyPasswordState = createActionState()
 
   const { loading, error } = aggregateActionStates([
     fetchSnapshotState,
@@ -41,6 +43,7 @@ export const useServerConsoleStore = defineStore('serverConsole', () => {
     changeMapState,
     runActionState,
     runCommandState,
+    reapplyPasswordState,
   ])
 
   /**
@@ -133,6 +136,29 @@ export const useServerConsoleStore = defineStore('serverConsole', () => {
     )
   }
 
+  /**
+   * Break-glass: re-apply the live reservation's match password on the
+   * server (it is not rotated). The verdict in the response replaces the
+   * snapshot's until the next read.
+   */
+  async function reapplyPassword(serverId: string): Promise<PasswordReapplyResult> {
+    return withActionState(
+      reapplyPasswordState,
+      async () => {
+        const result = await unwrapApi(
+          api.POST('/v1/admin/game-servers/{server_id}/password/reapply', {
+            params: { path: { server_id: serverId } },
+          }),
+        )
+        if (snapshot.value?.server_id === serverId) {
+          snapshot.value = { ...snapshot.value, password_check: result.data.password_check }
+        }
+        return result.data
+      },
+      'Failed to re-apply the match password',
+    )
+  }
+
   /** Forget the server that was open. */
   function reset() {
     snapshot.value = null
@@ -149,11 +175,13 @@ export const useServerConsoleStore = defineStore('serverConsole', () => {
     changeMapState,
     runActionState,
     runCommandState,
+    reapplyPasswordState,
     fetchSnapshot,
     fetchHistory,
     changeMap,
     runAction,
     runCommand,
+    reapplyPassword,
     reset,
   }
 })
@@ -168,4 +196,5 @@ export type {
   ConsoleSnapshot,
   MapChangeRequest,
   MapChangeResult,
+  PasswordReapplyResult,
 }

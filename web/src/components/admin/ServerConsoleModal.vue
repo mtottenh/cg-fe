@@ -55,6 +55,7 @@
             <code>{{ snapshot.reservation.match_id.slice(0, 8) }}…</code>
             · {{ getStatusLabel(reservationStatusMap, snapshot.reservation.status) }}
           </span>
+          <PasswordCheckBadge :check="snapshot.password_check" size="x-small" />
         </template>
         <span v-else-if="snapshot" class="text-medium-emphasis">No match loaded.</span>
         <v-chip
@@ -148,7 +149,41 @@
               <v-btn size="small" variant="tonal" color="error" :disabled="disabled" data-testid="action-end-match" @click="confirmEndMatch">
                 End match…
               </v-btn>
+              <!-- A disabled button swallows hover; the wrapper carries the reason. -->
+              <span :title="reapplyBlocked ?? REAPPLY_TOOLTIP" data-testid="action-reapply-password-wrap">
+                <v-btn
+                  size="small"
+                  variant="tonal"
+                  color="warning"
+                  prepend-icon="mdi-lock-reset"
+                  :disabled="reapplyBlocked !== null"
+                  :loading="store.reapplyPasswordState.loading"
+                  data-testid="action-reapply-password"
+                  @click="confirmReapplyPassword"
+                >
+                  Re-apply match password…
+                </v-btn>
+              </span>
             </div>
+            <p
+              v-if="snapshot && reapplyBlocked && snapshot.password_check?.state === 'mismatch'"
+              class="text-caption text-medium-emphasis mt-n2 mb-3"
+              data-testid="reapply-blocked-reason"
+            >
+              {{ reapplyBlocked }}
+            </p>
+            <v-alert
+              v-if="reapplyResult"
+              :type="reapplyResult.type"
+              variant="tonal"
+              density="compact"
+              class="mb-4"
+              closable
+              data-testid="reapply-result"
+              @click:close="reapplyResult = null"
+            >
+              {{ reapplyResult.text }}
+            </v-alert>
 
             <div class="d-flex ga-2 align-start mb-4">
               <v-text-field
@@ -414,6 +449,7 @@
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import ConfirmDialogHost from '@/components/ConfirmDialogHost.vue'
+import PasswordCheckBadge from '@/components/admin/PasswordCheckBadge.vue'
 import { ApiError } from '@/api'
 import { useConfirmDialog } from '@/composables/useConfirmDialog'
 import { useGamesStore } from '@/stores/games'
@@ -426,6 +462,7 @@ import type {
   ConsolePlayer,
 } from '@/stores/serverConsole'
 import type { components } from '@/api/types'
+import { reapplyBlockedReason } from '@/utils/passwordCheck'
 import {
   getStatusColor,
   getStatusIcon,
@@ -460,6 +497,8 @@ const RCON_GRACE_MS = 60_000
 const PRACTICE_HOURS = [1, 2, 3, 4, 6, 8, 12]
 const PRACTICE_PREFIX = 'Practice (console)'
 const LOG_LIMIT = 50
+const REAPPLY_TOOLTIP =
+  "Re-apply the reservation's match password to the live server (sv_password). It is not rotated; the attempt is audited."
 
 const store = useServerConsoleStore()
 const gamesStore = useGamesStore()
@@ -476,6 +515,7 @@ const refreshing = ref(false)
 const loadError = ref<string | null>(null)
 const actionError = ref<string | null>(null)
 const lastResult = ref<{ ok: boolean; text: string } | null>(null)
+const reapplyResult = ref<{ type: 'success' | 'warning' | 'info' | 'error'; text: string } | null>(null)
 
 // Now tab
 const broadcastText = ref('')
@@ -568,6 +608,15 @@ const mapItems = computed(() =>
     return wa - wb || a.display_name.localeCompare(b.display_name)
   }),
 )
+/** Why the password re-apply is unavailable, or null when it may be sent. */
+const reapplyBlocked = computed(() => {
+  if (!snapshot.value) return 'Loading the server console…'
+  return reapplyBlockedReason({
+    connected: connected.value,
+    reservationStatus: snapshot.value.reservation?.status ?? null,
+    check: snapshot.value.password_check,
+  })
+})
 const mapTargetChosen = computed(() => Boolean(selectedMapId.value) || customMap.value.trim().length > 0)
 
 const logEntries = computed<LogEntry[]>(() => {
@@ -577,7 +626,8 @@ const logEntries = computed<LogEntry[]>(() => {
     command: row.command,
     output: row.output ?? null,
     ok: row.ok,
-    admin: row.admin_username ?? null,
+    // A null admin is the portal acting on its own (automatic re-apply).
+    admin: row.admin_user_id == null ? 'system' : (row.admin_username ?? null),
     at: row.created_at,
   }))
   return [...audited, ...refusals.value]
@@ -655,6 +705,7 @@ function onOpen() {
   actionError.value = null
   loadError.value = null
   lastResult.value = null
+  reapplyResult.value = null
   changing.value = null
   mapWarning.value = null
   selectedMapId.value = null
@@ -727,6 +778,63 @@ function confirmEndMatch() {
     color: 'error',
     handler: () => run('end_match', {}, true).catch(() => undefined),
   })
+}
+
+function confirmReapplyPassword() {
+  if (reapplyBlocked.value) return
+  confirmDialog.confirm({
+    title: 'Re-apply the match password?',
+    message:
+      "The reservation's match password — the one players were given — is set again on the live " +
+      'server (sv_password) and read back. It is not rotated: players keep the password they have. ' +
+      'The attempt is recorded in the audit log.',
+    action: 'Re-apply',
+    color: 'warning',
+    handler: reapplyPassword,
+  })
+}
+
+async function reapplyPassword() {
+  const server = props.server
+  if (!server) return
+  actionError.value = null
+  reapplyResult.value = null
+  try {
+    const result = await store.reapplyPassword(server.id)
+    if (!result.applied) {
+      reapplyResult.value = {
+        type: 'error',
+        text: `The password was not applied: ${result.error ?? 'the agent did not say why'}.`,
+      }
+    } else if (result.verified === true) {
+      reapplyResult.value = {
+        type: 'success',
+        text: 'Re-applied and verified: the live password is the match password again.',
+      }
+    } else if (result.verified === false) {
+      reapplyResult.value = {
+        type: 'warning',
+        text: 'Re-applied, but not verified: the server still reports a different password. Something on the server is overriding it.',
+      }
+    } else {
+      reapplyResult.value = {
+        type: 'info',
+        text: 'Re-applied; the read-back was inconclusive. The next heartbeat will confirm it.',
+      }
+    }
+  } catch (e) {
+    reapplyResult.value = { type: 'error', text: reapplyErrorText(e) }
+  }
+  await afterCommand()
+}
+
+function reapplyErrorText(e: unknown): string {
+  if (!(e instanceof ApiError)) return 'Re-applying the match password failed.'
+  if (e.status === 409) return `Cannot re-apply the match password: ${e.detail}`
+  if (e.status === 422) return `The agent is too old to set the password: ${e.detail}`
+  if (e.status === 404) return 'This server no longer exists.'
+  if (e.status === 403) return 'You need the admin.servers.manage permission to re-apply the password.'
+  return e.detail || 'Re-applying the match password failed.'
 }
 
 async function broadcast() {

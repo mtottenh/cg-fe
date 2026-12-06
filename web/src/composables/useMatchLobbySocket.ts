@@ -1,4 +1,4 @@
-import { ref, onUnmounted } from 'vue'
+import { ref, onUnmounted, watch } from 'vue'
 import { getAuthToken } from '@/api/client'
 import { refreshAccessToken } from '@/api/middleware'
 import { wsBaseUrl } from '@/api/baseUrl'
@@ -155,6 +155,12 @@ export interface LiveScoreUpdateMessage {
   team1_score: number
   team2_score: number
   round_number?: number | null
+  /**
+   * Series tally in maps won (participant 1 / 2), sent with the update that
+   * follows a finished map; absent on per-round updates.
+   */
+  team1_maps_won?: number | null
+  team2_maps_won?: number | null
 }
 
 export interface ErrorMessage {
@@ -491,6 +497,22 @@ export function useMatchLobbySocket(matchId: () => string | null) {
     reconnectAttempts = MAX_RECONNECT_ATTEMPTS // prevent reconnect
     cleanup()
   }
+
+  // A page reused across matches (match A → match B) keeps this composable:
+  // the socket is per match, so A's must not keep delivering frames (live
+  // score, maps won, server assignment) into B. Tear it down and, if it was
+  // in use, reopen it for the new match with a fresh retry budget.
+  watch(matchId, (id, prev) => {
+    if (id === prev) return
+    const inUse =
+      !stopped &&
+      (ws !== null || reconnectTimeout !== null || fallbackInterval !== null || refreshingAuth)
+    if (!inUse) return
+    usingFallback.value = false
+    role.value = null
+    if (id) connect()
+    else disconnect()
+  })
 
   onUnmounted(disconnect)
 

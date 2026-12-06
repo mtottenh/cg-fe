@@ -91,14 +91,17 @@
           </template>
 
           <template #[`item.status`]="{ item }">
-            <v-chip
-              :color="getStatusColor(serverStatusMap, item.status)"
-              :prepend-icon="getStatusIcon(serverStatusMap, item.status)"
-              size="small"
-              variant="tonal"
-            >
-              {{ getStatusLabel(serverStatusMap, item.status) }}
-            </v-chip>
+            <div class="d-flex align-center ga-1 flex-wrap py-1">
+              <v-chip
+                :color="getStatusColor(serverStatusMap, item.status)"
+                :prepend-icon="getStatusIcon(serverStatusMap, item.status)"
+                size="small"
+                variant="tonal"
+              >
+                {{ getStatusLabel(serverStatusMap, item.status) }}
+              </v-chip>
+              <PasswordCheckBadge :check="item.password_check" size="x-small" />
+            </div>
           </template>
 
           <template #[`item.agent`]="{ item }">
@@ -286,6 +289,7 @@ import ErrorAlert from '@/components/ErrorAlert.vue'
 import GameServerEditModal from '@/components/admin/GameServerEditModal.vue'
 import GameServerEnrollModal from '@/components/admin/GameServerEnrollModal.vue'
 import GameServerBookingsModal from '@/components/admin/GameServerBookingsModal.vue'
+import PasswordCheckBadge from '@/components/admin/PasswordCheckBadge.vue'
 import ServerConsoleModal from '@/components/admin/ServerConsoleModal.vue'
 import ServerUpdatesModal from '@/components/admin/ServerUpdatesModal.vue'
 import { useConfirmDialog } from '@/composables/useConfirmDialog'

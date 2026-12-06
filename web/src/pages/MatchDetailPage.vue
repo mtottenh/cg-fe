@@ -58,8 +58,8 @@
                 </div>
               </template>
               <template v-else-if="match.status === 'in_progress'">
-                <div class="text-h3 font-weight-bold text-primary">
-                  {{ match.participant1_score }} - {{ match.participant2_score }}
+                <div class="text-h3 font-weight-bold text-primary" data-testid="match-series-score">
+                  {{ liveSeriesScore.participant1 ?? 0 }} - {{ liveSeriesScore.participant2 ?? 0 }}
                 </div>
               </template>
               <div v-else class="text-h5 text-medium-emphasis">VS</div>
@@ -523,6 +523,7 @@ import { useSnackbar } from '@/composables/useSnackbar'
 import { useActionFeedback } from '@/composables/useActionFeedback'
 import { useConfirmDialog } from '@/composables/useConfirmDialog'
 import { formatDateTime, formatWhen } from '@/utils/formatters'
+import { seriesScore } from '@/utils/seriesScore'
 import {
   noTimeLabel, waitingForTimeHeading, waitingForTimeNote, type MatchTimeContext,
 } from '@/utils/matchSchedulingCopy'
@@ -608,6 +609,15 @@ watch(
   },
 )
 const matchLobby = useMatchLobby(matchIdRef, userRegistrationId, canCheckIn)
+
+/** In-progress series score, live from the lobby socket after each map. */
+const liveSeriesScore = computed(() =>
+  seriesScore(match.value ?? {}, matchServerStore.mapsWon),
+)
+// Every match read replaces the object; from then on its stored score (which
+// the API wrote before pushing the tally, and which carries admin
+// corrections) is the truth.
+watch(match, () => matchServerStore.clearMapsWon())
 provideMatchLobby(matchLobby)
 
 // The veto panel mounts (and reads the then-pending session) when check-in

@@ -15,6 +15,12 @@ type MatchServer = components['schemas']['MatchServerResponse']
 type LiveScore = components['schemas']['LiveScoreResponse']
 type Substitution = components['schemas']['SubstitutionResponse']
 
+/** Series tally in maps won, pushed by `live_score_update` after each map. */
+interface MapsWon {
+  team1: number
+  team2: number
+}
+
 /**
  * Per-match server reservation state (MatchZy integration §7.2–§7.3).
  * REST-fetched on match load/poll; the veto-lobby websocket pushes
@@ -23,6 +29,8 @@ type Substitution = components['schemas']['SubstitutionResponse']
 export const useMatchServerStore = defineStore('matchServer', () => {
   const reservation = ref<MatchServer | null>(null)
   const substitutions = ref<Substitution[]>([])
+  /** Latest pushed series tally; null until a map finishes on this page. */
+  const mapsWon = ref<MapsWon | null>(null)
 
   const fetchState = createActionState()
   const assignState = createActionState()
@@ -121,6 +129,21 @@ export const useMatchServerStore = defineStore('matchServer', () => {
     }
   }
 
+  /** WS `live_score_update` with `team1_maps_won` / `team2_maps_won`. */
+  function applyMapsWon(tally: MapsWon) {
+    mapsWon.value = { ...tally }
+  }
+
+  /**
+   * Drop the pushed tally once the match has been re-read: the API stores
+   * the score before broadcasting it, so the read is at least as new, and
+   * it also carries admin corrections (a voided or flipped map) that no
+   * push announces.
+   */
+  function clearMapsWon() {
+    mapsWon.value = null
+  }
+
   async function fetchSubstitutions(matchId: string): Promise<Substitution[]> {
     return withActionState(
       substitutionState,
@@ -183,11 +206,13 @@ export const useMatchServerStore = defineStore('matchServer', () => {
   function clear() {
     reservation.value = null
     substitutions.value = []
+    mapsWon.value = null
   }
 
   return {
     reservation,
     substitutions,
+    mapsWon,
     loading,
     error,
     fetchState,
@@ -202,9 +227,11 @@ export const useMatchServerStore = defineStore('matchServer', () => {
     substitutionState,
     applyAssignmentUpdate,
     applyLiveScore,
+    applyMapsWon,
+    clearMapsWon,
     isActive,
     clear,
   }
 })
 
-export type { LiveScore, MatchServer, Substitution }
+export type { LiveScore, MapsWon, MatchServer, Substitution }

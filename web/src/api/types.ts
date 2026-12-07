@@ -790,13 +790,11 @@ export interface paths {
         put?: never;
         /**
          * Break-glass: re-apply the live reservation's connect password on the
-         *     server (§5.6).
-         * @description Sends the agent's `set_password` (which reads the value
+         *     server (§5.6). Sends the agent's `set_password` (which reads the value
          *     back), audits it as `sv_password ****`, and returns the read-back and
          *     the verdict. It re-applies the password players were given; it never
          *     rotates it.
-         *
-         *     Errors carry no `password_check` (the RFC 7807 body has no room for
+         * @description Errors carry no `password_check` (the RFC 7807 body has no room for
          *     it): on a 422 from an agent that turned out not to know `set_password`
          *     nothing changed on the server, and the verdict is on the admin
          *     game-server DTO / console snapshot as before. The attempt is audited
@@ -1714,6 +1712,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/admin/tournaments/{tournament_id}/notification-deliveries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the posts queued for and sent to the tournament's Discord channel. */
+        get: operations["list_notification_deliveries"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/tournaments/{tournament_id}/notification-deliveries/{delivery_id}/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Send a failed, expired or skipped channel post again, now. */
+        post: operations["retry_notification_delivery"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/admin/tournaments/{tournament_id}/notification-settings": {
         parameters: {
             query?: never;
@@ -1741,7 +1773,12 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Send a test message to the tournament's Discord webhook. */
+        /**
+         * Send a test message to the tournament's Discord webhook.
+         * @description At most one test per tournament every 30 seconds (saving a new webhook
+         *     URL resets this). A webhook Discord reports deleted or revoked is marked
+         *     broken, exactly as when a post finds it so.
+         */
         post: operations["test_notification_settings"];
         delete?: never;
         options?: never;
@@ -6820,10 +6857,6 @@ export interface components {
             live: boolean;
             /** @description Why a requested live fetch fell back to stored data. */
             live_error?: string | null;
-            /**
-             * @description Whether the live `sv_password` is the reservation's (§5.6); null
-             *     when no reservation holds the server.
-             */
             password_check?: null | components["schemas"]["PasswordCheckResponse"];
             /** @description The `status` text the parse came from, addresses redacted. */
             raw_status?: string | null;
@@ -7650,10 +7683,6 @@ export interface components {
                 live: boolean;
                 /** @description Why a requested live fetch fell back to stored data. */
                 live_error?: string | null;
-                /**
-                 * @description Whether the live `sv_password` is the reservation's (§5.6); null
-                 *     when no reservation holds the server.
-                 */
                 password_check?: null | components["schemas"]["PasswordCheckResponse"];
                 /** @description The `status` text the parse came from, addresses redacted. */
                 raw_status?: string | null;
@@ -8389,10 +8418,6 @@ export interface components {
                 /** @description When the last `status` arrived; absent when the agent sends none. */
                 last_status_at?: string | null;
                 name: string;
-                /**
-                 * @description Whether the live `sv_password` is the one players were given, for
-                 *     the reservation holding the server; null when none does.
-                 */
                 password_check?: null | components["schemas"]["PasswordCheckResponse"];
                 /** Format: int32 */
                 port: number;
@@ -9139,6 +9164,53 @@ export interface components {
             meta: components["schemas"]["Meta"];
         };
         /** @description Wrapper for single-item responses. */
+        DataResponse_NotificationDeliveryListResponse: {
+            /** @description The tournament channel's recent deliveries, newest first. */
+            data: {
+                items: components["schemas"]["NotificationDeliveryResponse"][];
+            };
+            /** @description Response metadata. */
+            meta: components["schemas"]["Meta"];
+        };
+        /** @description Wrapper for single-item responses. */
+        DataResponse_NotificationDeliveryResponse: {
+            /** @description One post queued for (or sent to) the tournament's Discord channel. */
+            data: {
+                /**
+                 * Format: int32
+                 * @description Failed attempts so far (rate-limit waits do not count).
+                 */
+                attempts: number;
+                /** Format: date-time */
+                created_at: string;
+                /**
+                 * Format: date-time
+                 * @description Dropped if not sent by then.
+                 */
+                expires_at: string;
+                id: string;
+                /** @description Notification kind, e.g. `match_live`, `server_ready`. */
+                kind: string;
+                /** @description Why the last attempt failed or why it was not sent. Never a URL. */
+                last_error?: string | null;
+                /**
+                 * Format: date-time
+                 * @description When it will be (re)tried, while pending.
+                 */
+                next_attempt_at?: string | null;
+                /** @description Whether `POST …/retry` accepts it (failed, expired or skipped). */
+                retryable: boolean;
+                /** Format: date-time */
+                sent_at?: string | null;
+                /** @description `pending`, `sending`, `sent`, `failed`, `expired` or `skipped`. */
+                status: string;
+                /** @description The post's title, e.g. "Match live". */
+                title?: string | null;
+            };
+            /** @description Response metadata. */
+            meta: components["schemas"]["Meta"];
+        };
+        /** @description Wrapper for single-item responses. */
         DataResponse_NotificationListResponse: {
             /** @description A page of the caller's notifications, newest first. */
             data: {
@@ -9157,7 +9229,13 @@ export interface components {
              *     returned: it lets anyone post to the channel.
              */
             data: {
+                /** @description How delivery to the channel is going, for the settings card. */
+                delivery: components["schemas"]["DiscordDeliveryHealth"];
                 discord_enabled: boolean;
+                /**
+                 * @description A webhook is stored (it may still be broken or unreadable; see
+                 *     `delivery`).
+                 */
                 discord_webhook_configured: boolean;
                 /** @description The last 6 characters of the stored webhook URL. */
                 discord_webhook_hint?: string | null;
@@ -11365,10 +11443,6 @@ export interface components {
                 /** @description When the last `status` arrived; absent when the agent sends none. */
                 last_status_at?: string | null;
                 name: string;
-                /**
-                 * @description Whether the live `sv_password` is the one players were given, for
-                 *     the reservation holding the server; null when none does.
-                 */
                 password_check?: null | components["schemas"]["PasswordCheckResponse"];
                 /** Format: int32 */
                 port: number;
@@ -13216,6 +13290,12 @@ export interface components {
              * @description Kills.
              */
             kills: number;
+            /**
+             * Format: int32
+             * @description Live rounds the player took part in; null when the demo's stats
+             *     predate per-player rounds.
+             */
+            rounds_played?: number | null;
         };
         /** @description Response for a demo catalog entry. */
         DemoResponse: {
@@ -13556,6 +13636,50 @@ export interface components {
             session_id: string;
             status: components["schemas"]["VetoStatus"];
         };
+        /**
+         * @description Delivery health of a tournament's Discord channel. Errors never contain
+         *     the webhook URL.
+         */
+        DiscordDeliveryHealth: {
+            /** Format: date-time */
+            broken_at?: string | null;
+            /** @description `webhook_deleted` (404) or `webhook_unauthorized` (401/403). */
+            broken_reason?: string | null;
+            /**
+             * Format: int32
+             * @description 429s in a row from this webhook (0 after any success).
+             */
+            consecutive_rate_limits: number;
+            /** @description The server-wide kill switch (`DISCORD_DELIVERY_ENABLED`) is off. */
+            delivery_paused: boolean;
+            /**
+             * Format: date-time
+             * @description Last post (or test message) Discord accepted.
+             */
+            last_delivered_at?: string | null;
+            last_error?: string | null;
+            /**
+             * Format: date-time
+             * @description Last post (or test message) that failed, and why.
+             */
+            last_failed_at?: string | null;
+            /**
+             * Format: int64
+             * @description Posts waiting to be sent (queued, retrying or held by a rate limit).
+             */
+            pending_count: number;
+            /** @description Summary for the card; the fields below say why. */
+            state: components["schemas"]["DiscordDeliveryState"];
+            /** @description Discord answered 401/403/404 for the webhook; posting to it stopped. */
+            webhook_broken: boolean;
+            /** @description A stored webhook cannot be decrypted with the server's key. */
+            webhook_unreadable: boolean;
+        };
+        /**
+         * @description The state of a tournament channel's delivery, most urgent first.
+         * @enum {string}
+         */
+        DiscordDeliveryState: "paused" | "unreadable" | "broken" | "not_configured" | "off" | "rate_limited" | "failing" | "idle" | "healthy";
         /** @description Response for discovered evidence. */
         DiscoveredEvidenceResponse: {
             /**
@@ -14349,10 +14473,6 @@ export interface components {
             /** @description When the last `status` arrived; absent when the agent sends none. */
             last_status_at?: string | null;
             name: string;
-            /**
-             * @description Whether the live `sv_password` is the one players were given, for
-             *     the reservation holding the server; null when none does.
-             */
             password_check?: null | components["schemas"]["PasswordCheckResponse"];
             /** Format: int32 */
             port: number;
@@ -15731,6 +15851,43 @@ export interface components {
             /** @description Tournament the rows belong to. */
             tournament_id: string;
         };
+        /** @description The tournament channel's recent deliveries, newest first. */
+        NotificationDeliveryListResponse: {
+            items: components["schemas"]["NotificationDeliveryResponse"][];
+        };
+        /** @description One post queued for (or sent to) the tournament's Discord channel. */
+        NotificationDeliveryResponse: {
+            /**
+             * Format: int32
+             * @description Failed attempts so far (rate-limit waits do not count).
+             */
+            attempts: number;
+            /** Format: date-time */
+            created_at: string;
+            /**
+             * Format: date-time
+             * @description Dropped if not sent by then.
+             */
+            expires_at: string;
+            id: string;
+            /** @description Notification kind, e.g. `match_live`, `server_ready`. */
+            kind: string;
+            /** @description Why the last attempt failed or why it was not sent. Never a URL. */
+            last_error?: string | null;
+            /**
+             * Format: date-time
+             * @description When it will be (re)tried, while pending.
+             */
+            next_attempt_at?: string | null;
+            /** @description Whether `POST …/retry` accepts it (failed, expired or skipped). */
+            retryable: boolean;
+            /** Format: date-time */
+            sent_at?: string | null;
+            /** @description `pending`, `sending`, `sent`, `failed`, `expired` or `skipped`. */
+            status: string;
+            /** @description The post's title, e.g. "Match live". */
+            title?: string | null;
+        };
         /** @description A page of the caller's notifications, newest first. */
         NotificationListResponse: {
             has_more: boolean;
@@ -15762,7 +15919,13 @@ export interface components {
          *     returned: it lets anyone post to the channel.
          */
         NotificationSettingsResponse: {
+            /** @description How delivery to the channel is going, for the settings card. */
+            delivery: components["schemas"]["DiscordDeliveryHealth"];
             discord_enabled: boolean;
+            /**
+             * @description A webhook is stored (it may still be broken or unreadable; see
+             *     `delivery`).
+             */
             discord_webhook_configured: boolean;
             /** @description The last 6 characters of the stored webhook URL. */
             discord_webhook_hint?: string | null;
@@ -16134,6 +16297,11 @@ export interface components {
             mismatch_since?: string | null;
             /** @description The reservation checked. */
             reservation_id: string;
+            /**
+             * @description `ok`, `mismatch`, `unknown` (not checked yet, the agent could not
+             *     read it, or the last verdict is over 90 s old) or `unsupported`
+             *     (agent older than 0.4.0).
+             */
             state: components["schemas"]["PasswordCheckState"];
         };
         /**
@@ -21866,65 +22034,6 @@ export interface operations {
             };
         };
     };
-    reapply_password: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Game server ID */
-                server_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Re-apply sent (see applied/verified) */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["DataResponse_PasswordReapplyResponse"];
-                };
-            };
-            /** @description Missing admin.servers.manage */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiError"];
-                };
-            };
-            /** @description Server not found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiError"];
-                };
-            };
-            /** @description No live match reservation on the server, or the agent is not connected (or dropped while the command was sent) */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiError"];
-                };
-            };
-            /** @description The agent is too old to set the password (needs 0.4.0+) */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiError"];
-                };
-            };
-        };
-    };
     get_console_history: {
         parameters: {
             query?: {
@@ -22141,6 +22250,65 @@ export interface operations {
             };
             /** @description Server not found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    reapply_password: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Game server ID */
+                server_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Re-apply sent (see applied/verified) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataResponse_PasswordReapplyResponse"];
+                };
+            };
+            /** @description Missing admin.servers.manage */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Server not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description No live match reservation on the server, or the agent is not connected (or dropped while the command was sent) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The agent is too old to set the password (needs 0.4.0+) */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -24770,6 +24938,116 @@ export interface operations {
             };
         };
     };
+    list_notification_deliveries: {
+        parameters: {
+            query?: {
+                /**
+                 * @description Only deliveries in this status (`pending`, `sending`, `sent`,
+                 *     `failed`, `expired`, `skipped`).
+                 */
+                status?: string | null;
+                /** @description At most 100 (default 25). */
+                limit?: number | null;
+            };
+            header?: never;
+            path: {
+                /** @description Tournament ID */
+                tournament_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Recent deliveries, newest first (no webhook URLs) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataResponse_NotificationDeliveryListResponse"];
+                };
+            };
+            /** @description Unknown status */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Tournament not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    retry_notification_delivery: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Tournament ID */
+                tournament_id: string;
+                /** @description Delivery ID */
+                delivery_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Queued again */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataResponse_NotificationDeliveryResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Tournament or delivery not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The delivery is pending, being sent, or sent */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     get_notification_settings: {
         parameters: {
             query?: never;
@@ -24886,7 +25164,7 @@ export interface operations {
                     "application/json": components["schemas"]["DataResponse_NotificationTestResponse"];
                 };
             };
-            /** @description No webhook configured */
+            /** @description No usable webhook configured */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -24906,6 +25184,15 @@ export interface operations {
             };
             /** @description Tournament not found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Tested less than 30 seconds ago; see Retry-After */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };

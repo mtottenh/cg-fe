@@ -8,6 +8,29 @@ export type PortalNotification = components['schemas']['NotificationResponse']
 export type TournamentNotificationSettings =
   components['schemas']['NotificationSettingsResponse']
 export type NotificationTestResult = components['schemas']['NotificationTestResponse']
+export type DiscordDeliveryHealth = components['schemas']['DiscordDeliveryHealth']
+export type DiscordDeliveryState = components['schemas']['DiscordDeliveryState']
+export type NotificationDelivery = components['schemas']['NotificationDeliveryResponse']
+
+/**
+ * The API refused a test message because one was sent less than 30 s ago
+ * (HTTP 429). `retryAfterSeconds` comes from the Retry-After header.
+ */
+export class TestCooldownError extends Error {
+  readonly retryAfterSeconds: number
+
+  constructor(retryAfterSeconds: number) {
+    super(`A test message was sent recently. Try again in ${retryAfterSeconds} seconds.`)
+    this.name = 'TestCooldownError'
+    this.retryAfterSeconds = retryAfterSeconds
+  }
+}
+
+/** Seconds from a Retry-After header (delta-seconds form), at least 1. */
+export function retryAfterSeconds(header: string | null | undefined, fallback = 30): number {
+  const n = Number.parseInt(header ?? '', 10)
+  return Number.isFinite(n) && n > 0 ? n : fallback
+}
 
 /**
  * The current user's notifications (match times, check-in, server ready, …).
@@ -105,12 +128,42 @@ export const useNotificationsStore = defineStore('notifications', () => {
 
   async function sendTestNotification(tournamentId: string) {
     return withActionState(testSettingsState, async () => {
-      const result = await unwrapApi(api.POST(
+      const call = api.POST(
         '/v1/admin/tournaments/{tournament_id}/notification-settings/test',
         { params: { path: { tournament_id: tournamentId } } },
-      ))
+      )
+      const { response } = await call
+      if (response?.status === 429) {
+        throw new TestCooldownError(retryAfterSeconds(response.headers.get('retry-after')))
+      }
+      const result = await unwrapApi(call)
       return result.data
     }, 'Failed to send the test message')
+  }
+
+  // --- Admin: the tournament channel's delivery queue -----------------------
+
+  const deliveriesState = createActionState()
+  const retryDeliveryState = createActionState()
+
+  async function fetchDeliveries(tournamentId: string, limit = 10) {
+    return withActionState(deliveriesState, async () => {
+      const result = await unwrapApi(api.GET(
+        '/v1/admin/tournaments/{tournament_id}/notification-deliveries',
+        { params: { path: { tournament_id: tournamentId }, query: { limit } } },
+      ))
+      return result.data.items
+    }, 'Failed to load recent Discord posts')
+  }
+
+  async function retryDelivery(tournamentId: string, deliveryId: string) {
+    return withActionState(retryDeliveryState, async () => {
+      const result = await unwrapApi(api.POST(
+        '/v1/admin/tournaments/{tournament_id}/notification-deliveries/{delivery_id}/retry',
+        { params: { path: { tournament_id: tournamentId, delivery_id: deliveryId } } },
+      ))
+      return result.data
+    }, 'Failed to retry the Discord post')
   }
 
   function $reset() {
@@ -119,7 +172,10 @@ export const useNotificationsStore = defineStore('notifications', () => {
     latestId.value = null
     listedLatestId.value = null
     hasMore.value = false
-    for (const s of [fetchCountState, fetchListState, markReadState, settingsState, saveSettingsState, testSettingsState]) {
+    for (const s of [
+      fetchCountState, fetchListState, markReadState, settingsState, saveSettingsState,
+      testSettingsState, deliveriesState, retryDeliveryState,
+    ]) {
       s.loading = false
       s.error = null
     }
@@ -137,12 +193,16 @@ export const useNotificationsStore = defineStore('notifications', () => {
     settingsState,
     saveSettingsState,
     testSettingsState,
+    deliveriesState,
+    retryDeliveryState,
     fetchUnreadCount,
     fetchNotifications,
     markRead,
     fetchTournamentSettings,
     saveTournamentSettings,
     sendTestNotification,
+    fetchDeliveries,
+    retryDelivery,
     $reset,
   }
 })

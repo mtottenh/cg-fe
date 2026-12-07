@@ -136,6 +136,11 @@ async function confirmReason(reason?: string) {
 
 const postsTo = (path: string) => mockPost.mock.calls.filter((c) => c[0] === path)
 
+/** Diagnostics reads only: the substitutes card on the tab reads its own list. */
+function diagnosticsReads(): number {
+  return mockGet.mock.calls.filter(([path]) => path === `${BASE}/diagnostics`).length
+}
+
 describe('MatchRescueTab diagnostics', () => {
   it('loads diagnostics for the match when the tab is shown', async () => {
     await mountTab('ready')
@@ -247,7 +252,7 @@ describe('MatchRescueTab problems', () => {
       body: { reason: 'captain disconnected mid-veto' },
     })
     expect(w.emitted('updated')).toHaveLength(1)
-    expect(mockGet).toHaveBeenCalledTimes(2)
+    expect(diagnosticsReads()).toBe(2)
   })
 
   it('"Rebuild lineups from demos" on a problem posts the rebuild with the typed reason, then re-reads diagnostics', async () => {
@@ -262,7 +267,7 @@ describe('MatchRescueTab problems', () => {
       body: { reason: 'team never declared; demos are in' },
     })
     expect(w.emitted('updated')).toHaveLength(1)
-    expect(mockGet).toHaveBeenCalledTimes(2)
+    expect(diagnosticsReads()).toBe(2)
   })
 
   it('"Clear match from server" on a problem clears the server after confirmation', async () => {

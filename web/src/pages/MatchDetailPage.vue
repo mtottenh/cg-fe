@@ -383,10 +383,10 @@
         v-if="showSubstitutes"
         :match-id="match.id"
         :registration-id="userRegistrationId"
-        :can-add="canSchedule || authStore.isAdmin"
-        :admin="!canSchedule && authStore.isAdmin"
+        :can-add="canSchedule || canManageSubstitutes"
+        :admin="!canSchedule && canManageSubstitutes"
         :user-id="authStore.user?.id ?? null"
-        :closed="matchClosed"
+        :closed="matchClosed || (resultIsIn && !canManageSubstitutes)"
       />
 
       <!-- Game server (MatchZy integration §7.2) -->
@@ -542,6 +542,7 @@ import {
 import {
   getMatchStatusColor, getMatchStatusLabel, formatMatchFormat,
 } from '@/utils/matchStatus'
+import { canManageSubstitutes as canManageSubstitutesFor } from '@/utils/matchRescue'
 
 const route = useRoute()
 
@@ -823,6 +824,22 @@ const matchClosed = computed(() =>
 )
 
 /**
+ * The result is in (or disputed): the lineup is evidence now. Captains are
+ * done; organisers may still correct it, with a reason.
+ */
+const resultIsIn = computed(() =>
+  ['awaiting_result', 'disputed'].includes(match.value?.status ?? ''),
+)
+
+/**
+ * Organisers who may add, approve and reject substitutes (site admins, or a
+ * tournament admin/moderator scoped to this tournament), as the API decides.
+ */
+const canManageSubstitutes = computed(() =>
+  canManageSubstitutesFor(authStore.isAdmin, authStore.roles, tournament.value?.id),
+)
+
+/**
  * The substitutes card: both sides known, and the viewer plays in the match
  * or organises it (the list is participant/admin-only on the API).
  */
@@ -830,7 +847,7 @@ const showSubstitutes = computed(
   () =>
     !!match.value?.participant1_registration_id &&
     !!match.value?.participant2_registration_id &&
-    (!!userRegistrationId.value || authStore.isAdmin),
+    (!!userRegistrationId.value || canManageSubstitutes.value),
 )
 
 const canDisputeCompleted = computed(() =>

@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest'
 import {
-  bumpDeadline, checkInWindowLabel, describeRelative, isLiveReservation, mergeGameServerSettings,
+  bumpDeadline, canManageSubstitutes, checkInWindowLabel, describeRelative, isLiveReservation, mergeGameServerSettings,
   readGameServerSettings, runGuidedReopen, stuckHint, suggestedActionCopy, toolState,
   type RescueTool,
 } from '@/utils/matchRescue'
@@ -216,5 +216,25 @@ describe('isLiveReservation', () => {
   it('is true only while the reservation holds or waits for a server', () => {
     for (const s of ['pending', 'configuring', 'ready', 'live']) expect(isLiveReservation(s)).toBe(true)
     for (const s of ['completed', 'failed', 'cancelled', null, undefined]) expect(isLiveReservation(s)).toBe(false)
+  })
+})
+
+describe('canManageSubstitutes', () => {
+  const T = 'tournament-1'
+  const role = (name: string, scope_id: string | null = T, scope_type = 'tournament') =>
+    ({ scope_type, scope_id, role: { name } })
+
+  it('lets site admins and this tournament\'s admins and moderators manage substitutes', () => {
+    expect(canManageSubstitutes(true, [], T)).toBe(true)
+    expect(canManageSubstitutes(false, [role('tournament_admin')], T)).toBe(true)
+    expect(canManageSubstitutes(false, [role('tournament_moderator')], T)).toBe(true)
+  })
+
+  it('refuses other tournaments, other scopes and other roles', () => {
+    expect(canManageSubstitutes(false, [], T)).toBe(false)
+    expect(canManageSubstitutes(false, [role('tournament_admin', 'other')], T)).toBe(false)
+    expect(canManageSubstitutes(false, [role('league_admin', T, 'league')], T)).toBe(false)
+    expect(canManageSubstitutes(false, [role('user', null, 'global')], T)).toBe(false)
+    expect(canManageSubstitutes(false, [role('tournament_admin')], undefined)).toBe(false)
   })
 })

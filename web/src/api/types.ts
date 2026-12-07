@@ -9843,6 +9843,11 @@ export interface components {
             data: {
                 /** @description The backup file that was loaded. */
                 filename: string;
+                /**
+                 * @description What happened to the match's substitutions: the backup carries its
+                 *     own roster, so they are re-applied after it loads.
+                 */
+                substitutes_note?: string | null;
             };
             /** @description Response metadata. */
             meta: components["schemas"]["Meta"];
@@ -17412,6 +17417,11 @@ export interface components {
         RestoreBackupResponse: {
             /** @description The backup file that was loaded. */
             filename: string;
+            /**
+             * @description What happened to the match's substitutions: the backup carries its
+             *     own roster, so they are re-applied after it loads.
+             */
+            substitutes_note?: string | null;
         };
         /** @description Response DTO for a result claim. */
         ResultClaimResponse: {

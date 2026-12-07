@@ -292,3 +292,33 @@ export async function runGuidedReopen(steps: {
   }
   return { ok: true, failedStep: null, message: 'Match reopened and check-in is open' }
 }
+
+/** Tournament-scoped roles that carry `tournament.participants.manage`. */
+const SUBSTITUTE_MANAGER_ROLES = new Set(['tournament_admin', 'tournament_moderator'])
+
+/** A role assignment, as `/v1/users/me/roles` returns it. */
+interface ScopedRole {
+  scope_type?: string | null
+  scope_id?: string | null
+  role: { name: string }
+}
+
+/**
+ * Whether the viewer may add, approve and reject a match's substitutes, as
+ * the API decides it: a site admin, or a tournament admin/moderator role
+ * scoped to the match's tournament.
+ */
+export function canManageSubstitutes(
+  isAdmin: boolean,
+  roles: readonly ScopedRole[],
+  tournamentId: string | null | undefined,
+): boolean {
+  if (isAdmin) return true
+  if (!tournamentId) return false
+  return roles.some(
+    a =>
+      a.scope_type === 'tournament' &&
+      a.scope_id === tournamentId &&
+      SUBSTITUTE_MANAGER_ROLES.has(a.role.name),
+  )
+}

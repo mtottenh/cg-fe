@@ -7,7 +7,8 @@
     <v-card-text>
       <p class="text-caption text-medium-emphasis mb-3">
         Players always get notifications on the site. A Discord channel webhook
-        also posts match times, check-in, server ready and results to a channel.
+        also posts match times, check-in, server ready, matches going live, map
+        results and final results to a channel.
       </p>
 
       <v-alert
@@ -34,6 +35,31 @@
       <p v-if="!configuredAfterSave" class="text-caption text-medium-emphasis mb-2">
         Add a webhook URL first.
       </p>
+
+      <v-alert
+        v-if="settings?.discord_webhook_configured && !settings.discord_enabled && !removing"
+        type="warning"
+        variant="tonal"
+        density="compact"
+        class="my-2"
+        data-testid="notification-discord-off-warning"
+      >
+        Posting to Discord is off, so match updates are not sent to the channel
+        (test messages still are). Turn on “Post to Discord” and save.
+      </v-alert>
+
+      <v-alert
+        v-if="health"
+        :type="health.tone"
+        variant="tonal"
+        density="compact"
+        class="my-2"
+        data-testid="notification-delivery-health"
+        :data-state="settings?.delivery?.state"
+      >
+        <div class="font-weight-medium">{{ health.title }}</div>
+        <div v-if="health.detail" class="text-body-2">{{ health.detail }}</div>
+      </v-alert>
 
       <div v-if="settings?.discord_webhook_configured && !replacing && !removing" class="d-flex align-center ga-2 my-2" data-testid="notification-webhook-configured">
         <v-icon color="success" size="small">mdi-check-circle</v-icon>
@@ -87,7 +113,7 @@
         </v-btn>
         <v-btn
           variant="tonal"
-          :disabled="!settings?.discord_webhook_configured || dirty"
+          :disabled="!settings?.discord_webhook_configured || dirty || testCoolingDown"
           :loading="store.testSettingsState.loading"
           data-testid="notification-settings-test"
           @click="sendTest"
@@ -95,6 +121,17 @@
           Send test message
         </v-btn>
       </div>
+
+      <v-alert
+        v-if="testCooldownMessage"
+        type="info"
+        variant="tonal"
+        density="compact"
+        class="mt-3"
+        data-testid="notification-test-cooldown"
+      >
+        {{ testCooldownMessage }}
+      </v-alert>
 
       <v-alert
         v-if="testResult"
@@ -107,19 +144,86 @@
         {{ testResult.delivered ? 'Test message delivered.' : 'Test message not delivered.' }}
         <template v-if="testResult.detail"> {{ testResult.detail }}</template>
       </v-alert>
+
+      <div v-if="settings?.discord_webhook_configured" class="mt-4" data-testid="notification-deliveries">
+        <v-btn
+          size="small"
+          variant="text"
+          :prepend-icon="showDeliveries ? 'mdi-chevron-up' : 'mdi-chevron-down'"
+          :loading="store.deliveriesState.loading"
+          data-testid="notification-deliveries-toggle"
+          @click="toggleDeliveries"
+        >
+          Recent Discord posts
+        </v-btn>
+        <template v-if="showDeliveries">
+          <v-alert
+            v-if="deliveriesError"
+            type="error"
+            variant="tonal"
+            density="compact"
+            class="my-2"
+            data-testid="notification-deliveries-error"
+          >
+            {{ deliveriesError }}
+          </v-alert>
+          <p
+            v-else-if="deliveries.length === 0 && !store.deliveriesState.loading"
+            class="text-caption text-medium-emphasis my-2"
+            data-testid="notification-deliveries-empty"
+          >
+            Nothing has been queued for Discord yet.
+          </p>
+          <v-list v-else density="compact" class="py-0">
+            <v-list-item
+              v-for="d in deliveries"
+              :key="d.id"
+              class="px-0"
+              :data-testid="`notification-delivery-${d.id}`"
+            >
+              <v-list-item-title class="d-flex align-center ga-2">
+                <v-chip size="x-small" :color="deliveryStatusLabel(d.status).color" label>
+                  {{ deliveryStatusLabel(d.status).label }}
+                </v-chip>
+                <span class="text-body-2">{{ d.title ?? d.kind }}</span>
+              </v-list-item-title>
+              <v-list-item-subtitle class="text-caption">
+                {{ formatRelativeTime(d.sent_at ?? d.created_at) }}
+                <template v-if="d.attempts > 0"> · {{ d.attempts }} failed {{ d.attempts === 1 ? 'attempt' : 'attempts' }}</template>
+                <template v-if="d.last_error"> · {{ d.last_error }}</template>
+              </v-list-item-subtitle>
+              <template v-if="d.retryable" #append>
+                <v-btn
+                  size="small"
+                  variant="text"
+                  :loading="retrying === d.id"
+                  :data-testid="`notification-delivery-retry-${d.id}`"
+                  @click="retry(d.id)"
+                >
+                  Retry
+                </v-btn>
+              </template>
+            </v-list-item>
+          </v-list>
+        </template>
+      </div>
     </v-card-text>
   </v-card>
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useActionFeedback } from '@/composables/useActionFeedback'
 import {
+  TestCooldownError,
   useNotificationsStore,
+  type NotificationDelivery,
   type NotificationTestResult,
   type TournamentNotificationSettings,
 } from '@/stores/notifications'
+import { describeDeliveryHealth, deliveryStatusLabel } from '@/utils/discordDeliveryHealth'
 import { discordWebhookProblem } from '@/utils/discordWebhook'
+import { formatRelativeTime } from '@/utils/formatters'
 
 const props = defineProps<{
   tournamentId: string
@@ -135,6 +239,23 @@ const webhookUrl = ref('')
 const replacing = ref(false)
 const removing = ref(false)
 const testResult = ref<NotificationTestResult | null>(null)
+const testCooldownMessage = ref<string | null>(null)
+const testCoolingDown = ref(false)
+let cooldownTimer: ReturnType<typeof setTimeout> | null = null
+const showDeliveries = ref(false)
+const deliveries = ref<NotificationDelivery[]>([])
+const deliveriesError = ref<string | null>(null)
+const retrying = ref<string | null>(null)
+
+const health = computed(() => describeDeliveryHealth(settings.value?.delivery))
+
+function clearCooldown() {
+  if (cooldownTimer) clearTimeout(cooldownTimer)
+  cooldownTimer = null
+  testCoolingDown.value = false
+  testCooldownMessage.value = null
+}
+onBeforeUnmount(clearCooldown)
 
 function reset(from: TournamentNotificationSettings | null) {
   settings.value = from
@@ -147,6 +268,9 @@ function reset(from: TournamentNotificationSettings | null) {
 async function load() {
   loadError.value = null
   testResult.value = null
+  clearCooldown()
+  showDeliveries.value = false
+  deliveries.value = []
   try {
     reset(await store.fetchTournamentSettings(props.tournamentId))
   } catch (e) {
@@ -168,9 +292,13 @@ const configuredAfterSave = computed(() => {
   return settings.value?.discord_webhook_configured ?? false
 })
 
-// Posting to Discord without a webhook is meaningless; switch it off.
+// Posting to Discord without a webhook is meaningless; switch it off. Adding
+// the first webhook switches it on: somebody pasting a URL wants posts, and a
+// saved webhook with posting off looks set up (the test message arrives) while
+// nothing else is ever sent.
 watch(configuredAfterSave, (configured) => {
   if (!configured) enabled.value = false
+  else if (!settings.value?.discord_webhook_configured) enabled.value = true
 })
 
 const dirty = computed(() =>
@@ -202,13 +330,65 @@ async function save() {
 
 async function sendTest() {
   testResult.value = null
+  clearCooldown()
   try {
     testResult.value = await store.sendTestNotification(props.tournamentId)
-  } catch {
+    await refreshSettings()
+  } catch (e) {
+    if (e instanceof TestCooldownError) {
+      // One test per 30 s per tournament: say when the next one can go.
+      testCooldownMessage.value = e.message
+      testCoolingDown.value = true
+      cooldownTimer = setTimeout(clearCooldown, e.retryAfterSeconds * 1000)
+      return
+    }
     testResult.value = {
       delivered: false,
       detail: store.testSettingsState.error ?? 'The request failed.',
     }
   }
+}
+
+/** Reload the delivery health without touching the form. */
+async function refreshSettings() {
+  try {
+    const fresh = await store.fetchTournamentSettings(props.tournamentId)
+    if (settings.value && fresh) settings.value = { ...settings.value, delivery: fresh.delivery }
+  } catch {
+    // Health is informational; the form stays as it is.
+  }
+}
+
+async function loadDeliveries() {
+  deliveriesError.value = null
+  try {
+    deliveries.value = await store.fetchDeliveries(props.tournamentId)
+  } catch (e) {
+    deliveriesError.value = store.deliveriesState.error ?? (e instanceof Error ? e.message : 'Failed to load')
+  }
+}
+
+async function toggleDeliveries() {
+  showDeliveries.value = !showDeliveries.value
+  if (showDeliveries.value) await loadDeliveries()
+}
+
+async function retry(deliveryId: string) {
+  retrying.value = deliveryId
+  try {
+    await feedback.run(
+      async () => {
+        await store.retryDelivery(props.tournamentId, deliveryId)
+      },
+      {
+        success: 'The post was queued again',
+        failureFallback: 'Failed to retry the post',
+        errorSource: store.retryDeliveryState,
+      },
+    )
+  } finally {
+    retrying.value = null
+  }
+  await Promise.all([loadDeliveries(), refreshSettings()])
 }
 </script>

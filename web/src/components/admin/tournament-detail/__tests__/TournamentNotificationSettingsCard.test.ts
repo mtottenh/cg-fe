@@ -91,6 +91,23 @@ describe('TournamentNotificationSettingsCard', () => {
     expect(byId(w, 'notification-webhook-configured').text()).toContain('…abc123')
   })
 
+  it('adding the first webhook turns posting on without touching the switch', async () => {
+    const w = await mountCard({ discord_enabled: false, discord_webhook_configured: false })
+    await byId(w, 'notification-webhook-url').find('input').setValue(WEBHOOK)
+    mockPut.mockResolvedValueOnce({
+      data: { data: { discord_enabled: true, discord_webhook_configured: true, discord_webhook_hint: 'abc123' } },
+    })
+    await byId(w, 'notification-settings-save').trigger('click')
+    await flushPromises()
+    expect(mockPut.mock.calls[0]![1].body).toEqual({ discord_enabled: true, discord_webhook_url: WEBHOOK })
+    expect(byId(w, 'notification-discord-off-warning').exists()).toBe(false)
+  })
+
+  it('warns when a webhook is saved but posting is off', async () => {
+    const w = await mountCard({ discord_enabled: false, discord_webhook_configured: true, discord_webhook_hint: 'abc123' })
+    expect(byId(w, 'notification-discord-off-warning').text()).toContain('Posting to Discord is off')
+  })
+
   it('toggling only the switch does not resend the URL', async () => {
     const w = await mountCard({ discord_enabled: true, discord_webhook_configured: true, discord_webhook_hint: 'abc123' })
     await byId(w, 'notification-discord-enabled').find('input').setValue(false)
@@ -123,5 +140,106 @@ describe('TournamentNotificationSettingsCard', () => {
       params: { path: { tournament_id: 'tour-1' } },
     })
     expect(byId(w, 'notification-test-result').text()).toBe(text)
+  })
+
+  describe('delivery health', () => {
+    const configured = { discord_enabled: true, discord_webhook_configured: true, discord_webhook_hint: 'abc123' }
+    const health = (over: Record<string, unknown>) => ({
+      state: 'healthy',
+      webhook_broken: false,
+      webhook_unreadable: false,
+      delivery_paused: false,
+      pending_count: 0,
+      consecutive_rate_limits: 0,
+      ...over,
+    })
+
+    it('says a deleted webhook stopped posting and must be replaced', async () => {
+      const w = await mountCard({
+        ...configured,
+        delivery: health({ state: 'broken', webhook_broken: true, broken_reason: 'webhook_deleted', pending_count: 2 }),
+      })
+      const alert = byId(w, 'notification-delivery-health')
+      expect(alert.attributes('data-state')).toBe('broken')
+      expect(alert.text()).toContain('Discord says this webhook was deleted.')
+      expect(alert.text()).toContain('paste its URL')
+      expect(alert.text()).toContain('2 posts are waiting')
+    })
+
+    it('says when Discord keeps rate-limiting the webhook', async () => {
+      const w = await mountCard({ ...configured, delivery: health({ state: 'rate_limited', consecutive_rate_limits: 6 }) })
+      expect(byId(w, 'notification-delivery-health').text()).toContain('refused the last 6 posts in a row')
+    })
+
+    it('shows the last error while failing', async () => {
+      const w = await mountCard({
+        ...configured,
+        delivery: health({ state: 'failing', last_error: 'Discord answered HTTP 502', pending_count: 1 }),
+      })
+      const text = byId(w, 'notification-delivery-health').text()
+      expect(text).toContain('will be retried')
+      expect(text).toContain('Discord answered HTTP 502')
+      expect(text).toContain('1 post is waiting')
+    })
+
+    it('says nothing extra when no webhook is configured', async () => {
+      const w = await mountCard({
+        discord_enabled: false,
+        discord_webhook_configured: false,
+        delivery: health({ state: 'not_configured' }),
+      })
+      expect(byId(w, 'notification-delivery-health').exists()).toBe(false)
+      expect(byId(w, 'notification-deliveries').exists()).toBe(false)
+    })
+  })
+
+  it('shows the test cooldown from Retry-After and disables the button', async () => {
+    const w = await mountCard({ discord_enabled: true, discord_webhook_configured: true, discord_webhook_hint: 'abc123' })
+    mockPost.mockResolvedValueOnce({
+      error: { status: 429, detail: 'A test message was sent recently' },
+      response: { status: 429, headers: new Headers({ 'retry-after': '17' }) },
+    })
+    await byId(w, 'notification-settings-test').trigger('click')
+    await flushPromises()
+    expect(byId(w, 'notification-test-cooldown').text()).toContain('Try again in 17 seconds')
+    expect(byId(w, 'notification-test-result').exists()).toBe(false)
+    expect(byId(w, 'notification-settings-test').attributes('disabled')).toBeDefined()
+  })
+
+  it('lists recent posts and retries a failed one', async () => {
+    const w = await mountCard({ discord_enabled: true, discord_webhook_configured: true, discord_webhook_hint: 'abc123' })
+    const failed = {
+      id: 'd-1', kind: 'match_live', status: 'failed', title: 'Match live', attempts: 8,
+      created_at: '2026-12-06T20:00:00Z', expires_at: '2026-12-06T22:00:00Z',
+      last_error: 'gave up after 8 attempts: Discord answered HTTP 502', retryable: true,
+    }
+    const sent = {
+      id: 'd-2', kind: 'map_result', status: 'sent', title: 'Map result', attempts: 0,
+      created_at: '2026-12-06T20:30:00Z', expires_at: '2026-12-07T08:30:00Z',
+      sent_at: '2026-12-06T20:30:01Z', retryable: false,
+    }
+    mockGet.mockImplementation(async (path: string) =>
+      path.endsWith('/notification-deliveries')
+        ? { data: { data: { items: [sent, failed] } } }
+        : { data: { data: { discord_enabled: true, discord_webhook_configured: true } } })
+    await byId(w, 'notification-deliveries-toggle').trigger('click')
+    await flushPromises()
+    expect(mockGet).toHaveBeenCalledWith('/v1/admin/tournaments/{tournament_id}/notification-deliveries', {
+      params: { path: { tournament_id: 'tour-1' }, query: { limit: 10 } },
+    })
+    expect(byId(w, 'notification-delivery-d-1').text()).toContain('Failed')
+    expect(byId(w, 'notification-delivery-d-1').text()).toContain('HTTP 502')
+    expect(byId(w, 'notification-delivery-d-2').text()).toContain('Sent')
+    expect(byId(w, 'notification-delivery-retry-d-2').exists()).toBe(false)
+
+    mockPost.mockResolvedValueOnce({ data: { data: { ...failed, status: 'pending', retryable: false } } })
+    await byId(w, 'notification-delivery-retry-d-1').trigger('click')
+    await flushPromises()
+    expect(mockPost).toHaveBeenCalledWith(
+      '/v1/admin/tournaments/{tournament_id}/notification-deliveries/{delivery_id}/retry',
+      { params: { path: { tournament_id: 'tour-1', delivery_id: 'd-1' } } },
+    )
+    // Reloaded afterwards.
+    expect(mockGet.mock.calls.filter(([p]) => String(p).endsWith('/notification-deliveries'))).toHaveLength(2)
   })
 })

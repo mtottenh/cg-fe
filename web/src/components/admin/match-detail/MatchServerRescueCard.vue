@@ -196,6 +196,19 @@
           {{ problem }}
         </v-alert>
         <v-alert
+          v-if="rosterCheck.substitutions_reapply"
+          :type="reapplyAlert(rosterCheck.substitutions_reapply).type"
+          variant="tonal"
+          density="compact"
+          class="mb-2"
+          data-testid="roster-substitutions-reapply"
+        >
+          <strong>{{ reapplyAlert(rosterCheck.substitutions_reapply).title }}</strong>
+          <div v-if="rosterCheck.substitutions_reapply.note">
+            {{ rosterCheck.substitutions_reapply.note }}
+          </div>
+        </v-alert>
+        <v-alert
           v-if="rosterCheck.console_roster_commands?.length"
           type="info"
           variant="tonal"
@@ -271,6 +284,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { ApiError } from '@/api/client'
+import type { components } from '@/api/types'
 import { storeToRefs } from 'pinia'
 import ConfirmDialogHost from '@/components/ConfirmDialogHost.vue'
 import ReasonDialogHost from './ReasonDialogHost.vue'
@@ -293,6 +307,27 @@ const emit = defineEmits<{
   /** Something on the server side changed: refresh diagnostics and the match. */
   changed: []
 }>()
+
+type SubstitutionReapply = components['schemas']['SubstitutionReapplyStatus']
+
+/** How to show the re-apply after a backup restore. */
+function reapplyAlert(r: SubstitutionReapply): {
+  type: 'success' | 'info' | 'error'
+  title: string
+} {
+  if (r.gave_up_at) {
+    return { type: 'error', title: 'Substitutions not put back after the backup restore' }
+  }
+  if (r.pending_since) {
+    return {
+      type: 'info',
+      title: r.loaded_at
+        ? 'Putting the substitutions back after the backup restore'
+        : 'Waiting for MatchZy to load the backup',
+    }
+  }
+  return { type: 'success', title: 'Substitutions put back after the backup restore' }
+}
 
 const rescueStore = useMatchRescueStore()
 const matchServerStore = useMatchServerStore()

@@ -1495,7 +1495,8 @@ export interface paths {
          *     `pick_ban_veto_complete_no_server`, `reservation_failed`,
          *     `reservation_stuck`, `reservation_live_match_terminal`, `roster_invalid`,
          *     `saga_failed`, `disputed_flag_stale`, `server_result_dropped`,
-         *     `lineups_missing`.
+         *     `lineups_missing`, `substitutions_reapply_pending`,
+         *     `substitutions_reapply_failed`.
          */
         get: operations["admin_match_diagnostics"];
         put?: never;
@@ -10165,6 +10166,7 @@ export interface components {
                 players_per_team: number;
                 /** @description Problems that are not about one team (e.g. the veto has not finished). */
                 problems: string[];
+                substitutions_reapply?: null | components["schemas"]["SubstitutionReapplyStatus"];
                 teams: components["schemas"]["RosterCheckTeam"][];
             };
             /** @description Response metadata. */
@@ -13735,6 +13737,7 @@ export interface components {
             retry_count: number;
             server_name?: string | null;
             status: components["schemas"]["ReservationStatus"];
+            substitutions_reapply?: null | components["schemas"]["SubstitutionReapplyStatus"];
             /** Format: date-time */
             updated_at: string;
         };
@@ -17756,6 +17759,7 @@ export interface components {
             players_per_team: number;
             /** @description Problems that are not about one team (e.g. the veto has not finished). */
             problems: string[];
+            substitutions_reapply?: null | components["schemas"]["SubstitutionReapplyStatus"];
             teams: components["schemas"]["RosterCheckTeam"][];
         };
         /** @description One side of the match as the config would list it. */
@@ -18315,6 +18319,26 @@ export interface components {
             /** @description Players without a linked Steam ID cannot get onto the server. */
             has_steam: boolean;
             player_id: string;
+        };
+        /** @description Putting the substitutions back after a MatchZy backup restore. */
+        SubstitutionReapplyStatus: {
+            /**
+             * Format: date-time
+             * @description Set when the portal gave up: the substitutions must be re-added.
+             */
+            gave_up_at?: string | null;
+            /**
+             * Format: date-time
+             * @description When MatchZy reported the restore loaded (`backup_loaded`).
+             */
+            loaded_at?: string | null;
+            /** @description The latest outcome, in words. */
+            note?: string | null;
+            /**
+             * Format: date-time
+             * @description When the restore was requested, while the re-apply is outstanding.
+             */
+            pending_since?: string | null;
         };
         /** @description A substitution request and its lifecycle state. */
         SubstitutionResponse: {

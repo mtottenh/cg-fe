@@ -95,11 +95,14 @@ async function mountTab(status: string, opts: {
   match?: Record<string, unknown>
   diagnostics?: Record<string, unknown> | 'fail'
 } = {}) {
-  if (opts.diagnostics === 'fail') {
-    mockGet.mockResolvedValue({ error: { status: 404, detail: 'Not Found' } })
-  } else {
-    mockGet.mockResolvedValue(ok(makeDiagnostics(status, opts.diagnostics)))
-  }
+  const diagnostics =
+    opts.diagnostics === 'fail'
+      ? { error: { status: 404, detail: 'Not Found' } }
+      : ok(makeDiagnostics(status, opts.diagnostics))
+  // The substitutes card on the tab reads its own list.
+  mockGet.mockImplementation((path: string) =>
+    Promise.resolve(path.endsWith('/substitutions') ? ok([]) : diagnostics),
+  )
   snackbar = createSnackbar()
   wrapper = mount(MatchRescueTab, {
     attachTo: document.body,
@@ -135,6 +138,11 @@ async function confirmReason(reason?: string) {
 }
 
 const postsTo = (path: string) => mockPost.mock.calls.filter((c) => c[0] === path)
+
+/** Diagnostics reads only: the substitutes card on the tab reads its own list. */
+function diagnosticsReads(): number {
+  return mockGet.mock.calls.filter(([path]) => path === `${BASE}/diagnostics`).length
+}
 
 describe('MatchRescueTab diagnostics', () => {
   it('loads diagnostics for the match when the tab is shown', async () => {
@@ -247,7 +255,7 @@ describe('MatchRescueTab problems', () => {
       body: { reason: 'captain disconnected mid-veto' },
     })
     expect(w.emitted('updated')).toHaveLength(1)
-    expect(mockGet).toHaveBeenCalledTimes(2)
+    expect(diagnosticsReads()).toBe(2)
   })
 
   it('"Rebuild lineups from demos" on a problem posts the rebuild with the typed reason, then re-reads diagnostics', async () => {
@@ -262,7 +270,7 @@ describe('MatchRescueTab problems', () => {
       body: { reason: 'team never declared; demos are in' },
     })
     expect(w.emitted('updated')).toHaveLength(1)
-    expect(mockGet).toHaveBeenCalledTimes(2)
+    expect(diagnosticsReads()).toBe(2)
   })
 
   it('"Clear match from server" on a problem clears the server after confirmation', async () => {

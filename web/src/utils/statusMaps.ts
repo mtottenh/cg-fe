@@ -256,7 +256,7 @@ export const reservationStatusMap: StatusMap<S['ReservationStatus']> = {
 export const substitutionStatusMap: StatusMap<S['SubstitutionStatus']> = {
   pending: { color: 'grey', label: 'Pending', icon: 'mdi-timer-sand' },
   awaiting_approval: { color: 'warning', label: 'Awaiting approval', icon: 'mdi-gavel' },
-  applying: { color: 'info', label: 'Applying (after halftime)', icon: 'mdi-sync' },
+  applying: { color: 'info', label: 'Applying', icon: 'mdi-sync' },
   applied: { color: 'success', label: 'Applied', icon: 'mdi-check-circle' },
   failed: { color: 'error', label: 'Failed', icon: 'mdi-alert-octagon' },
   rejected: { color: 'error', label: 'Rejected', icon: 'mdi-close-circle' },

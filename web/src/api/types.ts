@@ -1495,7 +1495,8 @@ export interface paths {
          *     `pick_ban_veto_complete_no_server`, `reservation_failed`,
          *     `reservation_stuck`, `reservation_live_match_terminal`, `roster_invalid`,
          *     `saga_failed`, `disputed_flag_stale`, `server_result_dropped`,
-         *     `lineups_missing`.
+         *     `lineups_missing`, `substitutions_reapply_pending`,
+         *     `substitutions_reapply_failed`.
          */
         get: operations["admin_match_diagnostics"];
         put?: never;
@@ -3778,11 +3779,37 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List a match's substitutions. */
+        /** List a match's substitutions (participants and admins). */
         get: operations["list_substitutions"];
         put?: never;
-        /** Request a substitution (captain / delegate; §6.8). */
+        /**
+         * Add a substitute, swap, or play short (captain / delegate / admin).
+         * @description Captains add without approval unless the tournament sets
+         *     `settings.game_server.substitution_policy = "admin_approval"`. Works
+         *     before the match (the first server config lists the player) and while
+         *     it is live (the player is added on the server at once).
+         */
         post: operations["create_substitution"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/matches/{match_id}/substitutions/candidates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Search registered players to add as a substitute (captain / delegate /
+         *     admin of that side).
+         */
+        get: operations["substitution_candidates"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -3796,7 +3823,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Roster options for the substitution picker. */
+        /** Per-side lineup options for the substitution picker. */
         get: operations["substitution_options"];
         put?: never;
         post?: never;
@@ -3816,7 +3843,7 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** Cancel a substitution before it applies (requester or admin). */
+        /** Cancel a substitution before it reaches the server (requester or admin). */
         delete: operations["cancel_substitution"];
         options?: never;
         head?: never;
@@ -3832,7 +3859,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Approve a pending substitution (admin; `admin_approval` policy). */
+        /** Approve a substitution (admin; `admin_approval` policy). */
         post: operations["approve_substitution"];
         delete?: never;
         options?: never;
@@ -3849,7 +3876,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Reject a pending substitution (admin). */
+        /** Reject a substitution awaiting approval (admin). */
         post: operations["reject_substitution"];
         delete?: never;
         options?: never;
@@ -6847,6 +6874,12 @@ export interface components {
             matchzy_id: number;
             status: components["schemas"]["ReservationStatus"];
         };
+        /** @description A raw console roster command run on the match's server. */
+        ConsoleRosterCommandEntry: {
+            command: string;
+            created_at: string;
+            ok: boolean;
+        };
         /** @description Everything the console modal shows at once. */
         ConsoleSnapshotResponse: {
             agent: components["schemas"]["ConsoleAgentInfo"];
@@ -7170,12 +7203,25 @@ export interface components {
             /** @description Tournament the hold is for; omit for a hard hold (maintenance). */
             tournament_id?: string | null;
         };
-        /** @description Request a mid-series substitution. */
+        /** @description Request a substitution: add a player (default), swap, or play short. */
         CreateSubstitutionRequest: {
-            /** @description Player coming in; omit to play short-handed. */
+            kind?: null | components["schemas"]["SubstitutionKind"];
+            /** @description Admin only: skip the opposing-roster and elo-cap blocks. */
+            override_rules?: boolean;
+            /**
+             * @description Player coming in (add, swap): any registered player with a linked
+             *     Steam ID who is not on the opposing side.
+             */
             player_in_id?: string | null;
-            /** @description Player leaving the match. */
-            player_out_id: string;
+            /** @description Player leaving (swap, short, remove). */
+            player_out_id?: string | null;
+            /** @description Admin note, kept on the audit row. */
+            reason?: string | null;
+            /**
+             * @description The side. Inferred from `player_out_id`, or from the caller's own
+             *     side; an admin adding a player must give it.
+             */
+            registration_id?: string | null;
         };
         /**
          * @description Request to invite a user or team to an invite-only tournament.
@@ -9798,6 +9844,11 @@ export interface components {
             data: {
                 /** @description The backup file that was loaded. */
                 filename: string;
+                /**
+                 * @description What happened to the match's substitutions: the backup carries its
+                 *     own roster, so they are re-applied after it loads.
+                 */
+                substitutes_note?: string | null;
             };
             /** @description Response metadata. */
             meta: components["schemas"]["Meta"];
@@ -10100,6 +10151,13 @@ export interface components {
         DataResponse_RosterCheckResponse: {
             /** @description Whether a MatchZy config can be built for the match, and from whom. */
             data: {
+                /**
+                 * @description Raw `matchzy_addplayer`/`matchzy_removeplayer` lines admins ran on
+                 *     this match's servers. Those the portal could match to a player are
+                 *     in `teams`; one for a Steam ID without a portal account is not, and
+                 *     a Reload drops it.
+                 */
+                console_roster_commands: components["schemas"]["ConsoleRosterCommandEntry"][];
                 /** Format: int32 */
                 min_players_to_ready: number;
                 /** @description False when the config cannot be built or a team cannot ready up. */
@@ -10108,6 +10166,7 @@ export interface components {
                 players_per_team: number;
                 /** @description Problems that are not about one team (e.g. the veto has not finished). */
                 problems: string[];
+                substitutions_reapply?: null | components["schemas"]["SubstitutionReapplyStatus"];
                 teams: components["schemas"]["RosterCheckTeam"][];
             };
             /** @description Response metadata. */
@@ -10174,6 +10233,12 @@ export interface components {
                 ok: boolean;
                 /** @description The server's reply (or the agent's error). */
                 output: string;
+                /**
+                 * @description For `matchzy_addplayer`/`matchzy_removeplayer`: whether the portal
+                 *     recorded it as an admin substitution (so a Reload keeps it), or why
+                 *     not.
+                 */
+                substitution_note?: string | null;
             };
             /** @description Response metadata. */
             meta: components["schemas"]["Meta"];
@@ -10279,6 +10344,12 @@ export interface components {
             /** @description A substitution request and its lifecycle state. */
             data: {
                 applied_at?: string | null;
+                approved_by?: string | null;
+                /**
+                 * Format: int32
+                 * @description Failed attempts to apply it on the server.
+                 */
+                attempts: number;
                 created_at: string;
                 failure_reason?: string | null;
                 /**
@@ -10287,12 +10358,26 @@ export interface components {
                  */
                 from_game_number: number;
                 id: string;
+                kind: components["schemas"]["SubstitutionKind"];
                 match_id: string;
+                participant_name?: string | null;
                 player_in_id?: string | null;
-                player_out_id: string;
+                player_in_name?: string | null;
+                /**
+                 * @description The incoming player is on the server; a swap's removal may still be
+                 *     waiting for the next round end.
+                 */
+                player_in_on_server: boolean;
+                player_out_id?: string | null;
+                player_out_name?: string | null;
+                reason?: string | null;
                 registration_id: string;
                 requested_by: string;
+                requested_by_name?: string | null;
+                source: components["schemas"]["SubstitutionSource"];
                 status: components["schemas"]["SubstitutionStatus"];
+                /** @description Rule warnings shown when it was requested (majority rule). */
+                warnings: string[];
             };
             /** @description Response metadata. */
             meta: components["schemas"]["Meta"];
@@ -12365,9 +12450,24 @@ export interface components {
             meta: components["schemas"]["Meta"];
         };
         /** @description Wrapper for single-item responses. */
+        DataResponse_Vec_SubstitutionCandidateResponse: {
+            data: {
+                avatar_url?: string | null;
+                /** @description Why they cannot be added, if they cannot. */
+                blocked?: string | null;
+                display_name: string;
+                has_steam: boolean;
+                player_id: string;
+                /** @description On this side's season roster. */
+                rostered: boolean;
+            }[];
+            /** @description Response metadata. */
+            meta: components["schemas"]["Meta"];
+        };
+        /** @description Wrapper for single-item responses. */
         DataResponse_Vec_SubstitutionOptionsSide: {
             data: {
-                /** @description Players currently listed on the server. */
+                /** @description Players listed for the match (roster plus substitutes). */
                 active: components["schemas"]["SubstitutionPlayerOption"][];
                 /** @description Rostered players not currently listed. */
                 bench: components["schemas"]["SubstitutionPlayerOption"][];
@@ -12381,6 +12481,12 @@ export interface components {
         DataResponse_Vec_SubstitutionResponse: {
             data: {
                 applied_at?: string | null;
+                approved_by?: string | null;
+                /**
+                 * Format: int32
+                 * @description Failed attempts to apply it on the server.
+                 */
+                attempts: number;
                 created_at: string;
                 failure_reason?: string | null;
                 /**
@@ -12389,12 +12495,26 @@ export interface components {
                  */
                 from_game_number: number;
                 id: string;
+                kind: components["schemas"]["SubstitutionKind"];
                 match_id: string;
+                participant_name?: string | null;
                 player_in_id?: string | null;
-                player_out_id: string;
+                player_in_name?: string | null;
+                /**
+                 * @description The incoming player is on the server; a swap's removal may still be
+                 *     waiting for the next round end.
+                 */
+                player_in_on_server: boolean;
+                player_out_id?: string | null;
+                player_out_name?: string | null;
+                reason?: string | null;
                 registration_id: string;
                 requested_by: string;
+                requested_by_name?: string | null;
+                source: components["schemas"]["SubstitutionSource"];
                 status: components["schemas"]["SubstitutionStatus"];
+                /** @description Rule warnings shown when it was requested (majority rule). */
+                warnings: string[];
             }[];
             /** @description Response metadata. */
             meta: components["schemas"]["Meta"];
@@ -13617,6 +13737,7 @@ export interface components {
             retry_count: number;
             server_name?: string | null;
             status: components["schemas"]["ReservationStatus"];
+            substitutions_reapply?: null | components["schemas"]["SubstitutionReapplyStatus"];
             /** Format: date-time */
             updated_at: string;
         };
@@ -17299,6 +17420,11 @@ export interface components {
         RestoreBackupResponse: {
             /** @description The backup file that was loaded. */
             filename: string;
+            /**
+             * @description What happened to the match's substitutions: the backup carries its
+             *     own roster, so they are re-applied after it loads.
+             */
+            substitutes_note?: string | null;
         };
         /** @description Response DTO for a result claim. */
         ResultClaimResponse: {
@@ -17605,7 +17731,11 @@ export interface components {
             player_id: string;
             /** @description Why the player is not valid, when they are not. */
             problem?: string | null;
-            /** @description `roster` or `substitution`. */
+            /**
+             * @description `roster`, `substitution` (a captain's), `admin` (an admin's, through
+             *     the portal) or `console` (a raw `matchzy_addplayer` the portal
+             *     recorded).
+             */
             source: string;
             /** @description The player's linked SteamID64, as stored. */
             steam_id?: string | null;
@@ -17614,6 +17744,13 @@ export interface components {
         };
         /** @description Whether a MatchZy config can be built for the match, and from whom. */
         RosterCheckResponse: {
+            /**
+             * @description Raw `matchzy_addplayer`/`matchzy_removeplayer` lines admins ran on
+             *     this match's servers. Those the portal could match to a player are
+             *     in `teams`; one for a Steam ID without a portal account is not, and
+             *     a Reload drops it.
+             */
+            console_roster_commands: components["schemas"]["ConsoleRosterCommandEntry"][];
             /** Format: int32 */
             min_players_to_ready: number;
             /** @description False when the config cannot be built or a team cannot ready up. */
@@ -17622,6 +17759,7 @@ export interface components {
             players_per_team: number;
             /** @description Problems that are not about one team (e.g. the veto has not finished). */
             problems: string[];
+            substitutions_reapply?: null | components["schemas"]["SubstitutionReapplyStatus"];
             teams: components["schemas"]["RosterCheckTeam"][];
         };
         /** @description One side of the match as the config would list it. */
@@ -17739,6 +17877,12 @@ export interface components {
             ok: boolean;
             /** @description The server's reply (or the agent's error). */
             output: string;
+            /**
+             * @description For `matchzy_addplayer`/`matchzy_removeplayer`: whether the portal
+             *     recorded it as an admin substitution (so a Reload keeps it), or why
+             *     not.
+             */
+            substitution_note?: string | null;
         };
         /** @description A server booking. */
         ServerBookingResponse: {
@@ -18144,9 +18288,25 @@ export interface components {
              */
             participant2_score: number;
         };
-        /** @description One side's roster options. */
+        /** @description A player the side could add. */
+        SubstitutionCandidateResponse: {
+            avatar_url?: string | null;
+            /** @description Why they cannot be added, if they cannot. */
+            blocked?: string | null;
+            display_name: string;
+            has_steam: boolean;
+            player_id: string;
+            /** @description On this side's season roster. */
+            rostered: boolean;
+        };
+        /**
+         * @description What a substitution does to a side's player list (§6.8).
+         * @enum {string}
+         */
+        SubstitutionKind: "add" | "swap" | "short" | "remove";
+        /** @description One side's options. */
         SubstitutionOptionsSide: {
-            /** @description Players currently listed on the server. */
+            /** @description Players listed for the match (roster plus substitutes). */
             active: components["schemas"]["SubstitutionPlayerOption"][];
             /** @description Rostered players not currently listed. */
             bench: components["schemas"]["SubstitutionPlayerOption"][];
@@ -18156,13 +18316,39 @@ export interface components {
         /** @description A player option for the substitution picker. */
         SubstitutionPlayerOption: {
             display_name: string;
-            /** @description Bench players without a linked Steam ID cannot come in. */
+            /** @description Players without a linked Steam ID cannot get onto the server. */
             has_steam: boolean;
             player_id: string;
+        };
+        /** @description Putting the substitutions back after a MatchZy backup restore. */
+        SubstitutionReapplyStatus: {
+            /**
+             * Format: date-time
+             * @description Set when the portal gave up: the substitutions must be re-added.
+             */
+            gave_up_at?: string | null;
+            /**
+             * Format: date-time
+             * @description When MatchZy reported the restore loaded (`backup_loaded`).
+             */
+            loaded_at?: string | null;
+            /** @description The latest outcome, in words. */
+            note?: string | null;
+            /**
+             * Format: date-time
+             * @description When the restore was requested, while the re-apply is outstanding.
+             */
+            pending_since?: string | null;
         };
         /** @description A substitution request and its lifecycle state. */
         SubstitutionResponse: {
             applied_at?: string | null;
+            approved_by?: string | null;
+            /**
+             * Format: int32
+             * @description Failed attempts to apply it on the server.
+             */
+            attempts: number;
             created_at: string;
             failure_reason?: string | null;
             /**
@@ -18171,13 +18357,32 @@ export interface components {
              */
             from_game_number: number;
             id: string;
+            kind: components["schemas"]["SubstitutionKind"];
             match_id: string;
+            participant_name?: string | null;
             player_in_id?: string | null;
-            player_out_id: string;
+            player_in_name?: string | null;
+            /**
+             * @description The incoming player is on the server; a swap's removal may still be
+             *     waiting for the next round end.
+             */
+            player_in_on_server: boolean;
+            player_out_id?: string | null;
+            player_out_name?: string | null;
+            reason?: string | null;
             registration_id: string;
             requested_by: string;
+            requested_by_name?: string | null;
+            source: components["schemas"]["SubstitutionSource"];
             status: components["schemas"]["SubstitutionStatus"];
+            /** @description Rule warnings shown when it was requested (majority rule). */
+            warnings: string[];
         };
+        /**
+         * @description Who created a substitution.
+         * @enum {string}
+         */
+        SubstitutionSource: "captain" | "admin" | "console";
         /**
          * @description Lifecycle of a mid-series substitution request (§6.8).
          * @enum {string}
@@ -31835,7 +32040,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Substitution requested */
+            /** @description Substitution created */
             201: {
                 headers: {
                     [name: string]: unknown;
@@ -31844,7 +32049,7 @@ export interface operations {
                     "application/json": components["schemas"]["DataResponse_SubstitutionResponse"];
                 };
             };
-            /** @description Not substitutable */
+            /** @description Not allowed (rules, state) */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -31853,7 +32058,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            /** @description Not the captain/delegate */
+            /** @description Not the captain/delegate/admin */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -31862,8 +32067,45 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            /** @description Already in flight */
+            /** @description Already in the match or in flight */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    substitution_candidates: {
+        parameters: {
+            query: {
+                /** @description The side the player would join. */
+                registration_id: string;
+                /** @description Display-name prefix (at least 2 characters). */
+                q: string;
+            };
+            header?: never;
+            path: {
+                /** @description Match ID */
+                match_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Matching players */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataResponse_Vec_SubstitutionCandidateResponse"];
+                };
+            };
+            /** @description Not the side's captain/delegate/admin */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };

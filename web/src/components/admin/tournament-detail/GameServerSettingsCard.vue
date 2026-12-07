@@ -52,6 +52,20 @@
         :error-messages="minReadyError"
         data-testid="game-server-min-ready"
       />
+      <v-switch
+        v-model="form.subsNeedApproval"
+        color="primary"
+        density="compact"
+        hide-details
+        label="Captains' substitutes need an organiser's approval"
+        aria-label="Captains' substitutes need an organiser's approval"
+        :disabled="!form.enabled"
+        data-testid="game-server-subs-approval"
+      />
+      <p class="text-caption text-medium-emphasis mb-3">
+        Off: a captain adds a substitute and they can join at once; every add is recorded.
+        On: each request waits on the match's admin page until an organiser approves it.
+      </p>
       <v-btn
         color="primary"
         :disabled="!dirty || !valid"
@@ -80,7 +94,12 @@ const props = defineProps<{
 const tournamentsStore = useTournamentsStore()
 const feedback = useActionFeedback()
 
-const form = reactive<GameServerSettingsForm>({ enabled: false, autoConfirmMinutes: null, minPlayersToReady: null })
+const form = reactive<GameServerSettingsForm>({
+  enabled: false,
+  autoConfirmMinutes: null,
+  minPlayersToReady: null,
+  subsNeedApproval: false,
+})
 const autoConfirmInput = ref('')
 const minReadyInput = ref('')
 const saving = ref(false)
@@ -92,6 +111,7 @@ function load() {
   form.enabled = stored.value.enabled
   autoConfirmInput.value = stored.value.autoConfirmMinutes?.toString() ?? ''
   minReadyInput.value = stored.value.minPlayersToReady?.toString() ?? ''
+  form.subsNeedApproval = stored.value.subsNeedApproval
 }
 watch(() => [props.tournament.id, props.tournament.settings], load, { immediate: true, deep: true })
 
@@ -122,12 +142,14 @@ const current = computed<GameServerSettingsForm>(() => ({
   enabled: form.enabled,
   autoConfirmMinutes: autoConfirm.value === 'invalid' ? null : autoConfirm.value,
   minPlayersToReady: minReady.value === 'invalid' ? null : minReady.value,
+  subsNeedApproval: form.subsNeedApproval,
 }))
 
 const dirty = computed(() =>
   current.value.enabled !== stored.value.enabled
   || current.value.autoConfirmMinutes !== stored.value.autoConfirmMinutes
-  || current.value.minPlayersToReady !== stored.value.minPlayersToReady,
+  || current.value.minPlayersToReady !== stored.value.minPlayersToReady
+  || current.value.subsNeedApproval !== stored.value.subsNeedApproval,
 )
 
 async function save() {

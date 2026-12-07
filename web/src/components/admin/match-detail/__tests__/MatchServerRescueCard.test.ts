@@ -251,6 +251,53 @@ describe('MatchServerRescueCard roster check', () => {
     expect(bravo).toContain('no linked Steam ID')
   })
 
+  it('labels console-added players and lists raw roster commands before a reload', async () => {
+    mountCard(reservation('live'))
+    const check = {
+      ...CHECK,
+      teams: [{
+        ...CHECK.teams[0],
+        players: [
+          ...CHECK.teams[0]!.players,
+          { player_id: 'p9', display_name: 'kongu', steam_id: '76561198000000009', valid: true, source: 'console', problem: null },
+        ],
+      }],
+      console_roster_commands: [
+        { command: 'matchzy_addplayer 76561198000000009 team1 "kongu"', ok: true, created_at: '2026-12-06T20:00:00Z' },
+      ],
+    }
+    mockGet.mockResolvedValue({ data: { data: check } })
+    byTestId('roster-check-run')!.click()
+    await flushPromises()
+    expect(byTestId('roster-team-reg-1')!.textContent).toContain('(added from the console)')
+    expect(byTestId('roster-console-commands')!.textContent).toContain('matchzy_addplayer 76561198000000009')
+  })
+
+  it('shows how putting the substitutions back after a backup restore went', async () => {
+    mountCard(reservation('live'))
+    const run = async (reapply: Record<string, unknown> | null) => {
+      mockGet.mockResolvedValue({ data: { data: { ...CHECK, substitutions_reapply: reapply } } })
+      byTestId('roster-check-run')!.click()
+      await flushPromises()
+      return byTestId('roster-substitutions-reapply')?.textContent ?? null
+    }
+    expect(await run(null)).toBeNull()
+    expect(
+      await run({ pending_since: '2026-12-07T20:00:00Z', loaded_at: null, note: 'Waiting', gave_up_at: null }),
+    ).toContain('Waiting for MatchZy to load the backup')
+    expect(
+      await run({
+        pending_since: null,
+        loaded_at: null,
+        note: 'Put the substitutions back after the restore: 1 added, 0 removed.',
+        gave_up_at: null,
+      }),
+    ).toContain('1 added')
+    expect(
+      await run({ pending_since: null, loaded_at: null, note: 'Gave up', gave_up_at: '2026-12-07T20:30:00Z' }),
+    ).toContain('Substitutions not put back')
+  })
+
   it('shows why the check could not run', async () => {
     mountCard(null)
     mockGet.mockResolvedValue({ error: { status: 403, detail: 'Missing admin.servers.manage' } })

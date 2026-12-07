@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest'
 import {
-  bumpDeadline, checkInWindowLabel, describeRelative, isLiveReservation, mergeGameServerSettings,
+  bumpDeadline, canManageSubstitutes, checkInWindowLabel, describeRelative, isLiveReservation, mergeGameServerSettings,
   readGameServerSettings, runGuidedReopen, stuckHint, suggestedActionCopy, toolState,
   type RescueTool,
 } from '@/utils/matchRescue'
@@ -167,9 +167,9 @@ describe('runGuidedReopen', () => {
 describe('game server settings', () => {
   it('reads the card fields, treating anything but true as off', () => {
     expect(readGameServerSettings({ game_server: { enabled: true, auto_confirm_minutes: 15 } }))
-      .toEqual({ enabled: true, autoConfirmMinutes: 15, minPlayersToReady: null })
+      .toEqual({ enabled: true, autoConfirmMinutes: 15, minPlayersToReady: null, subsNeedApproval: false })
     expect(readGameServerSettings({ side_selection_mode: 'knife' }))
-      .toEqual({ enabled: false, autoConfirmMinutes: null, minPlayersToReady: null })
+      .toEqual({ enabled: false, autoConfirmMinutes: null, minPlayersToReady: null, subsNeedApproval: false })
     expect(readGameServerSettings(null).enabled).toBe(false)
     expect(readGameServerSettings({ game_server: { enabled: 'yes' } }).enabled).toBe(false)
   })
@@ -180,7 +180,7 @@ describe('game server settings', () => {
       eligibility: { min_rating_per_player: 1000 },
       game_server: { enabled: false, region: 'eu', cvars: { mp_overtime_enable: '1' }, min_players_to_ready: 4 },
     }
-    const merged = mergeGameServerSettings(stored, { enabled: true, autoConfirmMinutes: 30, minPlayersToReady: null })
+    const merged = mergeGameServerSettings(stored, { enabled: true, autoConfirmMinutes: 30, minPlayersToReady: null, subsNeedApproval: false })
     expect(merged).toEqual({
       side_selection_mode: 'picker_choice',
       eligibility: { min_rating_per_player: 1000 },
@@ -191,8 +191,23 @@ describe('game server settings', () => {
     expect(stored.game_server.min_players_to_ready).toBe(4)
   })
 
+  it('reads and writes the substitute approval policy', () => {
+    expect(readGameServerSettings({ game_server: { substitution_policy: 'admin_approval' } }).subsNeedApproval)
+      .toBe(true)
+    const form = { enabled: true, autoConfirmMinutes: null, minPlayersToReady: null, subsNeedApproval: true }
+    expect(mergeGameServerSettings({}, form)).toEqual({
+      game_server: { enabled: true, substitution_policy: 'admin_approval' },
+    })
+    expect(
+      mergeGameServerSettings(
+        { game_server: { substitution_policy: 'admin_approval' } },
+        { ...form, subsNeedApproval: false },
+      ),
+    ).toEqual({ game_server: { enabled: true } })
+  })
+
   it('creates the game_server block when the tournament has none', () => {
-    expect(mergeGameServerSettings({ side_selection_mode: 'knife' }, { enabled: true, autoConfirmMinutes: null, minPlayersToReady: null }))
+    expect(mergeGameServerSettings({ side_selection_mode: 'knife' }, { enabled: true, autoConfirmMinutes: null, minPlayersToReady: null, subsNeedApproval: false }))
       .toEqual({ side_selection_mode: 'knife', game_server: { enabled: true } })
   })
 })
@@ -201,5 +216,25 @@ describe('isLiveReservation', () => {
   it('is true only while the reservation holds or waits for a server', () => {
     for (const s of ['pending', 'configuring', 'ready', 'live']) expect(isLiveReservation(s)).toBe(true)
     for (const s of ['completed', 'failed', 'cancelled', null, undefined]) expect(isLiveReservation(s)).toBe(false)
+  })
+})
+
+describe('canManageSubstitutes', () => {
+  const T = 'tournament-1'
+  const role = (name: string, scope_id: string | null = T, scope_type = 'tournament') =>
+    ({ scope_type, scope_id, role: { name } })
+
+  it('lets site admins and this tournament\'s admins and moderators manage substitutes', () => {
+    expect(canManageSubstitutes(true, [], T)).toBe(true)
+    expect(canManageSubstitutes(false, [role('tournament_admin')], T)).toBe(true)
+    expect(canManageSubstitutes(false, [role('tournament_moderator')], T)).toBe(true)
+  })
+
+  it('refuses other tournaments, other scopes and other roles', () => {
+    expect(canManageSubstitutes(false, [], T)).toBe(false)
+    expect(canManageSubstitutes(false, [role('tournament_admin', 'other')], T)).toBe(false)
+    expect(canManageSubstitutes(false, [role('league_admin', T, 'league')], T)).toBe(false)
+    expect(canManageSubstitutes(false, [role('user', null, 'global')], T)).toBe(false)
+    expect(canManageSubstitutes(false, [role('tournament_admin')], undefined)).toBe(false)
   })
 })

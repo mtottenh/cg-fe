@@ -378,6 +378,18 @@
         </v-col>
       </v-row>
 
+      <!-- Substitutes: captains add players for this match, before or during it -->
+      <MatchSubstitutesCard
+        v-if="showSubstitutes"
+        :match-id="match.id"
+        :registration-id="userRegistrationId"
+        :can-add="canSchedule || canManageSubstitutes"
+        :admin="!canSchedule && canManageSubstitutes"
+        :user-id="authStore.user?.id ?? null"
+        :closed="matchClosed || (resultIsIn && !canManageSubstitutes)"
+        :reason-required="resultIsIn && canManageSubstitutes"
+      />
+
       <!-- Game server (MatchZy integration §7.2) -->
       <MatchServerPanel
         v-if="matchIdRef"
@@ -509,6 +521,7 @@ import MatchDemosCard from '@/components/match/MatchDemosCard.vue'
 import LineupDeclarePanel from '@/components/match/LineupDeclarePanel.vue'
 import LobbyChatPanel from '@/components/match/LobbyChatPanel.vue'
 import MatchServerPanel from '@/components/match/MatchServerPanel.vue'
+import MatchSubstitutesCard from '@/components/match/MatchSubstitutesCard.vue'
 import { useAuthStore } from '@/stores/auth'
 import { useMatchServerStore } from '@/stores/matchServer'
 import LobbyPresenceBar from '@/components/match/LobbyPresenceBar.vue'
@@ -530,6 +543,7 @@ import {
 import {
   getMatchStatusColor, getMatchStatusLabel, formatMatchFormat,
 } from '@/utils/matchStatus'
+import { canManageSubstitutes as canManageSubstitutesFor } from '@/utils/matchRescue'
 
 const route = useRoute()
 
@@ -806,6 +820,37 @@ const activeDisputeId = computed(() => disputesStore.matchDispute?.id ?? null)
  * A completed match may still be disputed by either side's captain, owner or
  * delegate, as long as no dispute is already open on it.
  */
+const matchClosed = computed(() =>
+  ['completed', 'cancelled', 'forfeit'].includes(match.value?.status ?? ''),
+)
+
+/**
+ * The result is in (or disputed): the lineup is evidence now. Captains are
+ * done; organisers may still correct it, with a reason.
+ */
+const resultIsIn = computed(() =>
+  ['awaiting_result', 'disputed'].includes(match.value?.status ?? ''),
+)
+
+/**
+ * Organisers who may add, approve and reject substitutes (site admins, or a
+ * tournament admin/moderator scoped to this tournament), as the API decides.
+ */
+const canManageSubstitutes = computed(() =>
+  canManageSubstitutesFor(authStore.isAdmin, authStore.roles, tournament.value?.id),
+)
+
+/**
+ * The substitutes card: both sides known, and the viewer plays in the match
+ * or organises it (the list is participant/admin-only on the API).
+ */
+const showSubstitutes = computed(
+  () =>
+    !!match.value?.participant1_registration_id &&
+    !!match.value?.participant2_registration_id &&
+    (!!userRegistrationId.value || canManageSubstitutes.value),
+)
+
 const canDisputeCompleted = computed(() =>
   !!match.value &&
   match.value.status === 'completed' &&

@@ -14,6 +14,8 @@ import {
 type MatchServer = components['schemas']['MatchServerResponse']
 type LiveScore = components['schemas']['LiveScoreResponse']
 type Substitution = components['schemas']['SubstitutionResponse']
+type SubstitutionCandidate = components['schemas']['SubstitutionCandidateResponse']
+type CreateSubstitution = components['schemas']['CreateSubstitutionRequest']
 
 /** Series tally in maps won, pushed by `live_score_update` after each map. */
 interface MapsWon {
@@ -160,11 +162,13 @@ export const useMatchServerStore = defineStore('matchServer', () => {
     )
   }
 
-  /** Captain/delegate: request a substitution (§6.8). */
+  /**
+   * Captain/delegate/admin: add a substitute (the default), swap, or play
+   * short. Works before the match too; the first server config lists them.
+   */
   async function createSubstitution(
     matchId: string,
-    playerOutId: string,
-    playerInId: string | null,
+    body: CreateSubstitution,
   ): Promise<Substitution> {
     return withActionState(
       substitutionState,
@@ -172,13 +176,59 @@ export const useMatchServerStore = defineStore('matchServer', () => {
         const result = await unwrapApi(
           api.POST('/v1/matches/{match_id}/substitutions', {
             params: { path: { match_id: matchId } },
-            body: { player_out_id: playerOutId, player_in_id: playerInId },
+            body,
           }),
         )
         await fetchSubstitutions(matchId)
         return result.data
       },
-      'Failed to request the substitution',
+      'Failed to add the substitute',
+    )
+  }
+
+  /** Registered players the side could add, each with why not if blocked. */
+  async function searchSubstitutionCandidates(
+    matchId: string,
+    registrationId: string,
+    q: string,
+  ): Promise<SubstitutionCandidate[]> {
+    const result = await unwrapApi(
+      api.GET('/v1/matches/{match_id}/substitutions/candidates', {
+        params: { path: { match_id: matchId }, query: { registration_id: registrationId, q } },
+      }),
+    )
+    return result.data
+  }
+
+  /** Admin: approve a substitution waiting under `admin_approval`. */
+  async function approveSubstitution(matchId: string, substitutionId: string): Promise<void> {
+    return withActionState(
+      substitutionState,
+      async () => {
+        await unwrapApi(
+          api.POST('/v1/matches/{match_id}/substitutions/{substitution_id}/approve', {
+            params: { path: { match_id: matchId, substitution_id: substitutionId } },
+          }),
+        )
+        await fetchSubstitutions(matchId)
+      },
+      'Failed to approve the substitution',
+    )
+  }
+
+  /** Admin: reject a substitution waiting under `admin_approval`. */
+  async function rejectSubstitution(matchId: string, substitutionId: string): Promise<void> {
+    return withActionState(
+      substitutionState,
+      async () => {
+        await unwrapApi(
+          api.POST('/v1/matches/{match_id}/substitutions/{substitution_id}/reject', {
+            params: { path: { match_id: matchId, substitution_id: substitutionId } },
+          }),
+        )
+        await fetchSubstitutions(matchId)
+      },
+      'Failed to reject the substitution',
     )
   }
 
@@ -223,6 +273,9 @@ export const useMatchServerStore = defineStore('matchServer', () => {
     cancelServer,
     fetchSubstitutions,
     createSubstitution,
+    searchSubstitutionCandidates,
+    approveSubstitution,
+    rejectSubstitution,
     cancelSubstitution,
     substitutionState,
     applyAssignmentUpdate,
@@ -234,4 +287,4 @@ export const useMatchServerStore = defineStore('matchServer', () => {
   }
 })
 
-export type { LiveScore, MapsWon, MatchServer, Substitution }
+export type { LiveScore, MapsWon, MatchServer, Substitution, SubstitutionCandidate }

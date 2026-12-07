@@ -499,6 +499,40 @@ groups:
                   reducer: { params: [], type: last }
                   type: query
 
+      - uid: portal-demo-parse-rejected
+        title: DemoParseRejected
+        condition: B
+        for: 5m
+        noDataState: OK
+        execErrState: Error
+        annotations:
+          summary: "demo-stats rejected {{ $value }} parse(s) on quality checks"
+          description: "A demo parsed to impossible stats (e.g. both teams merged) and was NOT published: see stats/rejected/index.json on the portal box and journalctl -u portal-demo-stats | grep REJECTED. The next demo-stats release re-parses it automatically. A rejected file whose demo was later deleted keeps this firing until removed by hand."
+        labels:
+          severity: warning
+        data:
+          - refId: A
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: A
+              expr: portal_demo_stats_stats_files{quality="rejected"} > bool 0
+              instant: true
+              editorMode: code
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              datasource: { type: __expr__, uid: __expr__ }
+              expression: A
+              conditions:
+                - evaluator: { params: [0], type: gt }
+                  operator: { type: and }
+                  query: { params: [] }
+                  reducer: { params: [], type: last }
+                  type: query
+
   # --- log-derived signals (Loki datasource, observability-design.md §5) ---
   - orgId: 1
     name: portal-logs

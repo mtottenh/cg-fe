@@ -81,3 +81,8 @@ vault_tailscale_auth_key: "tskey-auth-CHANGE_ME"
 # that bucket but downloads 403.
 # vault_legacy_demos_s3_access_key: "CHANGE_ME"
 # vault_legacy_demos_s3_secret_key: "CHANGE_ME"
+
+# AES-256-GCM key for secrets stored at rest (Discord webhook URLs), exported
+# as PORTAL_SECRETS_KEY. Generate with: openssl rand -base64 32
+# Losing it means organisers must re-enter their webhooks.
+vault_portal_secrets_key: "CHANGE_ME_openssl_rand_base64_32"

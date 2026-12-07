@@ -378,6 +378,17 @@
         </v-col>
       </v-row>
 
+      <!-- Substitutes: captains add players for this match, before or during it -->
+      <MatchSubstitutesCard
+        v-if="showSubstitutes"
+        :match-id="match.id"
+        :registration-id="userRegistrationId"
+        :can-add="canSchedule || authStore.isAdmin"
+        :admin="!canSchedule && authStore.isAdmin"
+        :user-id="authStore.user?.id ?? null"
+        :closed="matchClosed"
+      />
+
       <!-- Game server (MatchZy integration §7.2) -->
       <MatchServerPanel
         v-if="matchIdRef"
@@ -509,6 +520,7 @@ import MatchDemosCard from '@/components/match/MatchDemosCard.vue'
 import LineupDeclarePanel from '@/components/match/LineupDeclarePanel.vue'
 import LobbyChatPanel from '@/components/match/LobbyChatPanel.vue'
 import MatchServerPanel from '@/components/match/MatchServerPanel.vue'
+import MatchSubstitutesCard from '@/components/match/MatchSubstitutesCard.vue'
 import { useAuthStore } from '@/stores/auth'
 import { useMatchServerStore } from '@/stores/matchServer'
 import LobbyPresenceBar from '@/components/match/LobbyPresenceBar.vue'
@@ -806,6 +818,21 @@ const activeDisputeId = computed(() => disputesStore.matchDispute?.id ?? null)
  * A completed match may still be disputed by either side's captain, owner or
  * delegate, as long as no dispute is already open on it.
  */
+const matchClosed = computed(() =>
+  ['completed', 'cancelled', 'forfeit'].includes(match.value?.status ?? ''),
+)
+
+/**
+ * The substitutes card: both sides known, and the viewer plays in the match
+ * or organises it (the list is participant/admin-only on the API).
+ */
+const showSubstitutes = computed(
+  () =>
+    !!match.value?.participant1_registration_id &&
+    !!match.value?.participant2_registration_id &&
+    (!!userRegistrationId.value || authStore.isAdmin),
+)
+
 const canDisputeCompleted = computed(() =>
   !!match.value &&
   match.value.status === 'completed' &&

@@ -128,8 +128,10 @@
         </span>
       </div>
       <p class="text-caption text-medium-emphasis mb-4">
-        Reload rebuilds the match config from the teams' rosters as they are
-        now, then loads it again. Fix the roster first, then reload.
+        Reload rebuilds the match config from the teams' rosters and this
+        match's substitutes as they are now, then loads it again. Fix the
+        roster first, then reload. Run the roster check first if anyone was
+        added with a raw <code>matchzy_addplayer</code>.
       </p>
       <v-alert
         v-if="rescueStore.reloadServerState.error"
@@ -193,6 +195,23 @@
         >
           {{ problem }}
         </v-alert>
+        <v-alert
+          v-if="rosterCheck.console_roster_commands?.length"
+          type="info"
+          variant="tonal"
+          density="compact"
+          class="mb-2"
+          data-testid="roster-console-commands"
+        >
+          Raw roster commands were run on this match's server. Players the portal could
+          match to an account are listed below and a Reload keeps them; anyone else is
+          dropped by a Reload.
+          <ul class="mt-1">
+            <li v-for="cmd in rosterCheck.console_roster_commands" :key="cmd.created_at + cmd.command">
+              <code>{{ cmd.command }}</code> — {{ formatDateTime(cmd.created_at) }}
+            </li>
+          </ul>
+        </v-alert>
         <v-row>
           <v-col
             v-for="team in rosterCheck.teams"
@@ -222,8 +241,12 @@
                 <tr v-for="player in team.players" :key="player.player_id">
                   <td>
                     {{ player.display_name }}
-                    <span v-if="player.source === 'substitution'" class="text-caption text-medium-emphasis">
-                      (substitute)
+                    <span
+                      v-if="player.source !== 'roster'"
+                      class="text-caption text-medium-emphasis"
+                      data-testid="roster-player-source"
+                    >
+                      ({{ sourceLabel(player.source) }})
                     </span>
                   </td>
                   <td><code>{{ player.steam_id || '—' }}</code></td>
@@ -317,6 +340,13 @@ function changed() {
   emit('changed')
 }
 
+function sourceLabel(source: string): string {
+  if (source === 'substitution') return 'substitute'
+  if (source === 'admin') return 'added by an organiser'
+  if (source === 'console') return 'added from the console'
+  return source
+}
+
 function confirmClear() {
   confirmDialog.confirm({
     title: 'Clear match from server',
@@ -340,7 +370,7 @@ function confirmReload() {
   reasonDialog.confirm({
     title: 'Reload match on server',
     message:
-      'Rebuild the match config from the current rosters and load it onto a server again.',
+      'Rebuild the match config from the current rosters and substitutes and load it onto a server again.',
     effects: [
       'The match loaded on the server now is ended',
       'The server reservation is replaced by a new one',

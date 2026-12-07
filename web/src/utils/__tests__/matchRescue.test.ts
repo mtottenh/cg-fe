@@ -167,9 +167,9 @@ describe('runGuidedReopen', () => {
 describe('game server settings', () => {
   it('reads the card fields, treating anything but true as off', () => {
     expect(readGameServerSettings({ game_server: { enabled: true, auto_confirm_minutes: 15 } }))
-      .toEqual({ enabled: true, autoConfirmMinutes: 15, minPlayersToReady: null })
+      .toEqual({ enabled: true, autoConfirmMinutes: 15, minPlayersToReady: null, subsNeedApproval: false })
     expect(readGameServerSettings({ side_selection_mode: 'knife' }))
-      .toEqual({ enabled: false, autoConfirmMinutes: null, minPlayersToReady: null })
+      .toEqual({ enabled: false, autoConfirmMinutes: null, minPlayersToReady: null, subsNeedApproval: false })
     expect(readGameServerSettings(null).enabled).toBe(false)
     expect(readGameServerSettings({ game_server: { enabled: 'yes' } }).enabled).toBe(false)
   })
@@ -180,7 +180,7 @@ describe('game server settings', () => {
       eligibility: { min_rating_per_player: 1000 },
       game_server: { enabled: false, region: 'eu', cvars: { mp_overtime_enable: '1' }, min_players_to_ready: 4 },
     }
-    const merged = mergeGameServerSettings(stored, { enabled: true, autoConfirmMinutes: 30, minPlayersToReady: null })
+    const merged = mergeGameServerSettings(stored, { enabled: true, autoConfirmMinutes: 30, minPlayersToReady: null, subsNeedApproval: false })
     expect(merged).toEqual({
       side_selection_mode: 'picker_choice',
       eligibility: { min_rating_per_player: 1000 },
@@ -191,8 +191,23 @@ describe('game server settings', () => {
     expect(stored.game_server.min_players_to_ready).toBe(4)
   })
 
+  it('reads and writes the substitute approval policy', () => {
+    expect(readGameServerSettings({ game_server: { substitution_policy: 'admin_approval' } }).subsNeedApproval)
+      .toBe(true)
+    const form = { enabled: true, autoConfirmMinutes: null, minPlayersToReady: null, subsNeedApproval: true }
+    expect(mergeGameServerSettings({}, form)).toEqual({
+      game_server: { enabled: true, substitution_policy: 'admin_approval' },
+    })
+    expect(
+      mergeGameServerSettings(
+        { game_server: { substitution_policy: 'admin_approval' } },
+        { ...form, subsNeedApproval: false },
+      ),
+    ).toEqual({ game_server: { enabled: true } })
+  })
+
   it('creates the game_server block when the tournament has none', () => {
-    expect(mergeGameServerSettings({ side_selection_mode: 'knife' }, { enabled: true, autoConfirmMinutes: null, minPlayersToReady: null }))
+    expect(mergeGameServerSettings({ side_selection_mode: 'knife' }, { enabled: true, autoConfirmMinutes: null, minPlayersToReady: null, subsNeedApproval: false }))
       .toEqual({ side_selection_mode: 'knife', game_server: { enabled: true } })
   })
 })

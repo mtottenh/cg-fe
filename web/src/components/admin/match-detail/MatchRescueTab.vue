@@ -275,6 +275,15 @@
       @changed="afterAction"
     />
 
+    <!-- Add a player to the match, approve or reject captains' requests -->
+    <MatchSubstitutesCard
+      v-if="match.participant1_registration_id && match.participant2_registration_id"
+      :match-id="match.id"
+      :can-add="true"
+      :admin="true"
+      :closed="['completed', 'cancelled', 'forfeit'].includes(match.status)"
+    />
+
     <ConfirmDialogHost :dialog="confirmDialog" />
     <ReasonDialogHost :dialog="reasonDialog" />
   </div>
@@ -285,6 +294,7 @@ import { computed, ref, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import ConfirmDialogHost from '@/components/ConfirmDialogHost.vue'
 import MatchServerRescueCard from './MatchServerRescueCard.vue'
+import MatchSubstitutesCard from '@/components/match/MatchSubstitutesCard.vue'
 import ReasonDialogHost from './ReasonDialogHost.vue'
 import RescueToolButton from './RescueToolButton.vue'
 import { useActionFeedback } from '@/composables/useActionFeedback'

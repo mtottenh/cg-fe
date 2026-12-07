@@ -203,6 +203,8 @@ export interface GameServerSettingsForm {
   autoConfirmMinutes: number | null
   /** Blank = the tournament's team size. */
   minPlayersToReady: number | null
+  /** Captains' substitutes wait for an organiser (`substitution_policy: admin_approval`). */
+  subsNeedApproval: boolean
 }
 
 type Json = Record<string, unknown>
@@ -220,6 +222,7 @@ export function readGameServerSettings(settings: unknown): GameServerSettingsFor
     enabled: gs.enabled === true,
     autoConfirmMinutes: asNumber(gs.auto_confirm_minutes),
     minPlayersToReady: asNumber(gs.min_players_to_ready),
+    subsNeedApproval: gs.substitution_policy === 'admin_approval',
   }
 }
 
@@ -239,6 +242,9 @@ export function mergeGameServerSettings(stored: unknown, form: GameServerSetting
   }
   setOrDrop('auto_confirm_minutes', form.autoConfirmMinutes)
   setOrDrop('min_players_to_ready', form.minPlayersToReady)
+  // Absent = captains add substitutes without approval (the default).
+  if (form.subsNeedApproval) gs.substitution_policy = 'admin_approval'
+  else delete gs.substitution_policy
   return { ...settings, game_server: gs }
 }
 

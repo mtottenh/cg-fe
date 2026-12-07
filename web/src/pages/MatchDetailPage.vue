@@ -387,6 +387,7 @@
         :admin="!canSchedule && canManageSubstitutes"
         :user-id="authStore.user?.id ?? null"
         :closed="matchClosed || (resultIsIn && !canManageSubstitutes)"
+        :reason-required="resultIsIn && canManageSubstitutes"
       />
 
       <!-- Game server (MatchZy integration §7.2) -->

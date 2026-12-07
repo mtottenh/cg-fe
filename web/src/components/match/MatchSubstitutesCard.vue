@@ -111,6 +111,7 @@
       :match-id="matchId"
       :registration-id="admin ? null : registrationId"
       :admin="admin"
+      :reason-required="reasonRequired"
       @requested="onRequested"
     />
   </v-card>
@@ -136,6 +137,8 @@ const props = defineProps<{
   userId?: string | null
   /** The match is over: show the history only. */
   closed?: boolean
+  /** Adding needs a reason (an organiser, once the result is in). */
+  reasonRequired?: boolean
 }>()
 
 const store = useMatchServerStore()

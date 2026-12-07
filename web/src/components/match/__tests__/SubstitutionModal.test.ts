@@ -181,4 +181,24 @@ describe('SubstitutionModal', () => {
     await flushPromises()
     expect(mockPost.mock.calls[0]![1].body.registration_id).toBe('reg-b')
   })
+
+  it('asks an organiser on their own side for the reason the API requires', async () => {
+    mockPost.mockImplementation(() => ok({ id: 'sub-3', status: 'applied' }))
+    const w = await mountModal({ registrationId: REG_A, reasonRequired: true })
+    // Their own side's dialog (no side picker, no override), but a reason.
+    expect(byTestId('substitution-side')).toBeNull()
+    expect(byTestId('substitution-override')).toBeNull()
+    expect(byTestId('substitution-reason')).not.toBeNull()
+    await pickIncoming(w, 'p-kongu')
+    expect(byTestId('substitution-submit')!.hasAttribute('disabled')).toBe(true)
+    w.findAllComponents({ name: 'VTextField' })
+      .find((c) => c.attributes('data-testid') === 'substitution-reason')!
+      .vm.$emit('update:modelValue', 'late sub agreed by both captains')
+    await flushPromises()
+    expect(byTestId('substitution-submit')!.hasAttribute('disabled')).toBe(false)
+    byTestId('substitution-submit')!.click()
+    await flushPromises()
+    expect(mockPost.mock.calls[0]![1].body.reason).toBe('late sub agreed by both captains')
+    expect(mockPost.mock.calls[0]![1].body.override_rules).toBe(false)
+  })
 })

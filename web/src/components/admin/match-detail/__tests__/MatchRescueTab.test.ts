@@ -95,11 +95,14 @@ async function mountTab(status: string, opts: {
   match?: Record<string, unknown>
   diagnostics?: Record<string, unknown> | 'fail'
 } = {}) {
-  if (opts.diagnostics === 'fail') {
-    mockGet.mockResolvedValue({ error: { status: 404, detail: 'Not Found' } })
-  } else {
-    mockGet.mockResolvedValue(ok(makeDiagnostics(status, opts.diagnostics)))
-  }
+  const diagnostics =
+    opts.diagnostics === 'fail'
+      ? { error: { status: 404, detail: 'Not Found' } }
+      : ok(makeDiagnostics(status, opts.diagnostics))
+  // The substitutes card on the tab reads its own list.
+  mockGet.mockImplementation((path: string) =>
+    Promise.resolve(path.endsWith('/substitutions') ? ok([]) : diagnostics),
+  )
   snackbar = createSnackbar()
   wrapper = mount(MatchRescueTab, {
     attachTo: document.body,

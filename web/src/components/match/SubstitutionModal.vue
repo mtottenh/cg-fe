@@ -78,15 +78,20 @@
           </template>
         </v-autocomplete>
 
+        <v-text-field
+          v-if="admin || reasonRequired"
+          v-model="reason"
+          :label="
+            reasonRequired
+              ? 'Reason (required: the result is in)'
+              : 'Reason (kept in the audit trail)'
+          "
+          variant="outlined"
+          density="comfortable"
+          class="mt-2"
+          data-testid="substitution-reason"
+        />
         <template v-if="admin">
-          <v-text-field
-            v-model="reason"
-            label="Reason (kept in the audit trail)"
-            variant="outlined"
-            density="comfortable"
-            class="mt-2"
-            data-testid="substitution-reason"
-          />
           <v-checkbox
             v-model="overrideRules"
             label="Override the opposing-roster and elo-cap rules"
@@ -151,6 +156,11 @@ const props = defineProps<{
   registrationId?: string | null
   /** Admin mode: pick the side, give a reason, optionally override rules. */
   admin?: boolean
+  /**
+   * The API will refuse the change without a reason: an organiser changing
+   * the lineup once the result is in, even from their own side's dialog.
+   */
+  reasonRequired?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -222,6 +232,7 @@ const submitLabel = computed(() =>
 
 const canSubmit = computed(() => {
   if (!side.value) return false
+  if (props.reasonRequired && !reason.value.trim()) return false
   if (mode.value === 'add') return !!playerIn.value
   if (mode.value === 'swap') return !!playerIn.value && !!playerOut.value
   return !!playerOut.value
@@ -324,7 +335,8 @@ async function submit() {
       registration_id: side.value,
       player_in_id: mode.value === 'short' ? null : playerIn.value,
       player_out_id: mode.value === 'add' ? null : playerOut.value,
-      reason: props.admin && reason.value.trim() ? reason.value.trim() : null,
+      reason:
+        (props.admin || props.reasonRequired) && reason.value.trim() ? reason.value.trim() : null,
       override_rules: !!props.admin && overrideRules.value,
     })
     emit('requested', substitution)
